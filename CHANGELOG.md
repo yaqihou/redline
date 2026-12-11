@@ -2,6 +2,8 @@
 
 All notable changes to Redline. Versions follow [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
 ## [0.3.0] - 2026-12-10
 
 ### Added
@@ -22,7 +24,7 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 ### Changed
 - The Text tool is now "legacy" and hidden by default (**⋯ → Show the legacy Text tool**).
 
-## [0.2.0] - 2026-12-09
+## 0.2.0 - 2026-12-09 (before the public repository)
 
 ### Added
 - **Relate** tool: move, swap, match the style of, link, or make consistent two targets.
@@ -30,7 +32,7 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 - Tags (question, must, nice to have), snippets, keyboard shortcuts with a cheat sheet (`?`).
 - Viewport presets (`V`) and "copy only new or changed" (`Shift+N`).
 
-## [0.1.0] - 2026-12-09
+## 0.1.0 - 2026-12-09 (before the public repository)
 
 ### Added
 - Review mode on any page from the toolbar icon or `Alt+Shift+R` (`activeTab`, no host permissions).
@@ -39,5 +41,3 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 - Review list; export as Markdown or JSON, by copy or download; restore the previous review.
 
 [0.3.0]: https://github.com/yaqihou/redline/releases/tag/v0.3.0
-[0.2.0]: https://github.com/yaqihou/redline/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/yaqihou/redline/releases/tag/v0.1.0
