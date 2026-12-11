@@ -1,0 +1,43 @@
+# Changelog
+
+All notable changes to Redline. Versions follow [semantic versioning](https://semver.org/).
+
+## [0.3.0] - 2026-12-10
+
+### Added
+- **Edit tool** (`W`, the new default): review by editing the page like a document. Type, select, delete,
+  paste; every change becomes a tracked review item (insert / delete / replace), recorded by word.
+  Undo / redo with `Ctrl+Z` / `Ctrl+Shift+Z`.
+- Edit: `Enter` / `Shift+Enter` for a new paragraph / line break; `Backspace` at a paragraph start
+  (or `Delete` at its end) asks to join paragraphs.
+- Edit: `Ctrl+K` changes, adds or removes a link; links never navigate while reviewing.
+- Edit: `Ctrl+B` / `Ctrl+I` / `Ctrl+U` request bold / italic / underline (or removing it), shown in the page.
+- **Preview** (`M`): **Markup** shows insertions in place and deletions struck out, and stays on while
+  you use any tool; **Clean** shows the page as if the changes were made (read-only). The page is
+  restored exactly when you leave.
+- Long proposed text collapses to a chip that opens a movable, resizable card linked to its origin (`O`).
+- Right-click cancels like `Esc` while something is open or being picked.
+- A help page: opens on first install, from **⋯ → Help & guide**, the shortcut sheet and the extension's Options.
+
+### Changed
+- The Text tool is now "legacy" and hidden by default (**⋯ → Show the legacy Text tool**).
+
+## [0.2.0] - 2026-12-09
+
+### Added
+- **Relate** tool: move, swap, match the style of, link, or make consistent two targets.
+- Inserting between elements (edge hover), group comments (`Shift+click`), point comments, page notes (`P`).
+- Tags (question, must, nice to have), snippets, keyboard shortcuts with a cheat sheet (`?`).
+- Viewport presets (`V`) and "copy only new or changed" (`Shift+N`).
+
+## [0.1.0] - 2026-12-09
+
+### Added
+- Review mode on any page from the toolbar icon or `Alt+Shift+R` (`activeTab`, no host permissions).
+- Element tool and Text tool (comment, delete, replace, insert), drawn over the page without changing it.
+- Robust anchoring: CSS selector, XPath, text quote with context, nearest heading.
+- Review list; export as Markdown or JSON, by copy or download; restore the previous review.
+
+[0.3.0]: https://github.com/yaqihou/redline/releases/tag/v0.3.0
+[0.2.0]: https://github.com/yaqihou/redline/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/yaqihou/redline/releases/tag/v0.1.0

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+test/e2e/out/
+*.log
+release/
+# Local working notes (not published)
+docs-dev/
+ideas.md

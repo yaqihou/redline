@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why I moved to Astro</title>
+<style>
+  :root { --ink: #222; --muted: #666; --accent: #6c3ce1; }
+  body { margin: 0; font: 18px/1.65 Georgia, "Times New Roman", serif; color: var(--ink); background: #fffdf8; }
+  .css-1q2w3e4 { position: sticky; top: 0; background: #fff; border-bottom: 1px solid #eee; padding: 10px 24px; font: 15px system-ui, sans-serif; display: flex; gap: 18px; z-index: 10; }
+  .css-1q2w3e4 a { color: var(--ink); text-decoration: none; }
+  main { max-width: 720px; margin: 0 auto; padding: 32px 24px 120px; }
+  .hero-title { font-size: 44px; line-height: 1.15; margin: 24px 0 8px; animation: rise 2.4s cubic-bezier(.34,1.56,.64,1) infinite alternate; }
+  @keyframes rise { from { opacity: .35; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  .post__meta { color: var(--muted); font: 14px system-ui, sans-serif; }
+  a { color: var(--accent); }
+  blockquote { border-left: 4px solid var(--accent); margin: 24px 0; padding: 4px 18px; color: #444; font-style: italic; }
+  .sc-kGYhLr { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 28px 0; }
+  .Card_root__3xYz1 { border: 1px solid #ddd; border-radius: 10px; padding: 12px; background: #fff; font: 15px/1.4 system-ui, sans-serif; }
+  .Card_root__3xYz1 h3 { margin: 0 0 4px; font-size: 16px; }
+  .spinner { width: 18px; height: 18px; border: 3px solid #ddd; border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; display: inline-block; vertical-align: middle; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  button.cta { font: 15px system-ui, sans-serif; padding: 8px 16px; border-radius: 8px; border: 0; background: var(--accent); color: #fff; cursor: pointer; }
+  footer { color: var(--muted); font: 13px system-ui, sans-serif; border-top: 1px solid #eee; margin-top: 48px; padding-top: 12px; }
+</style>
+</head>
+<body>
+<nav class="css-1q2w3e4" aria-label="Main">
+  <a href="/">Home</a>
+  <a href="blog.html">Blog</a>
+  <a href="second.html">Second post</a>
+  <a href="https://example.com/about">About</a>
+</nav>
+<main>
+  <article class="post">
+    <header>
+      <h1 class="hero-title sc-AxjAm">Why I moved to Astro</h1>
+      <p class="post__meta">Posted on <time datetime="2026-11-30">30 November 2026</time> · 6 min read</p>
+    </header>
+
+    <h2 id="background">Background</h2>
+    <p>For years this blog ran on a hand-rolled React setup. It worked, but every small change meant waiting for a <em>full</em> rebuild, and I found myself putting off writing just to avoid the tooling.</p>
+    <p>In 2024. As everyone knows, static sites are fast, but mine was not: the bundle had grown to 900&nbsp;KB of JavaScript for what is, in the end, a page of text.</p>
+
+    <h2 id="build-speed">Build speed</h2>
+    <p>After the migration, build times dropped to 4s, which was absolutely a game changer for my workflow. I can now edit, save and see the result before my coffee cools down.</p>
+    <p>The other game changer was <a href="https://docs.astro.build/en/concepts/islands/">islands architecture</a>: only the interactive widgets ship JavaScript, and everything else is plain HTML.</p>
+    <blockquote>“Ship less JavaScript” isn’t a slogan — it’s a budget.</blockquote>
+
+    <h2 id="what-i-liked">What I liked</h2>
+    <ul>
+      <li>Content collections with typed frontmatter.</li>
+      <li>Markdown and MDX work out of the box.</li>
+      <li>The dev server starts in under a second.</li>
+    </ul>
+
+    <div class="sc-kGYhLr">
+      <div class="Card_root__3xYz1"><h3>Speed</h3><p>Builds in 4s instead of 90s.</p></div>
+      <div class="Card_root__3xYz1"><h3>Size</h3><p>From 900 KB of JS to 12 KB.</p></div>
+      <div class="Card_root__3xYz1" data-testid="card-dx"><h3>DX</h3><p>Hot reload that just works.</p></div>
+    </div>
+
+    <h2 id="next">What's next</h2>
+    <p>I am still loading <span class="spinner" aria-hidden="true"></span> comments from the old system, which is a <strong>very</strong> slow process. Subscribe to hear when it's done.</p>
+    <p><button class="cta" data-testid="subscribe">Subscribe</button> <button class="cta" id="rerender" type="button">Re-render article (simulate HMR)</button></p>
+  </article>
+  <footer>© 2026 Example Blog · <a href="https://example.com/rss.xml">RSS</a> · on this page for <span id="clock">0.0</span>s</footer>
+</main>
+<script>
+  // Simulates a framework re-render / HMR: replaces the article's text nodes with fresh ones.
+  function rerender() {
+    const a = document.querySelector('article');
+    a.innerHTML = a.innerHTML;
+    a.querySelector('#rerender').addEventListener('click', rerender);
+    console.log('[fixture] article re-rendered');
+  }
+  document.getElementById('rerender').addEventListener('click', rerender);
+  // Continuous DOM mutations (like a ticker or a live clock), every 100 ms.
+  const t0 = performance.now();
+  setInterval(() => { document.getElementById('clock').textContent = ((performance.now() - t0) / 1000).toFixed(1); }, 100);
+</script>
+</body>
+</html>

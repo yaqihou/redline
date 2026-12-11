@@ -1,0 +1,116 @@
+# Redline
+
+**Review any web page like a document, then hand the review to your coding agent.**
+
+Redline is a Chrome extension for the moment you look at a page your agent built and think
+"change this word, drop that sentence, make this button match that one". Instead of describing
+where things are, you edit the page itself, like a document with tracked changes, and comment on
+any element. Redline turns that into a precise Markdown review, with exact quotes, CSS selectors
+and context, to paste into Claude Code, Cursor, Codex or any other coding agent.
+
+![Editing a page in Redline: insertions in green, deletions struck out, numbered review items](public/help/edit-markup.png)
+
+## Features
+
+- **Edit the page like a document.** Click into any text and type, delete, select and replace,
+  start new paragraphs, change links, make text bold. Every change becomes a tracked review item.
+- **Comment on anything.** Pick an element (or a group of them, or the gap between two) and leave a note.
+- **Relate two things.** "Move this there", "swap these", "make this match that".
+- **See the result.** The **Markup** preview shows changes in place; **Clean** shows the page as if
+  they were made. The page is restored exactly when you leave.
+- **Export for agents.** Copy or download Markdown (or JSON), written so an agent can find each spot
+  in the sources. "Copy only new or changed" makes a second review round easy.
+- **Private by design.** No server, no network requests, no host permissions: it runs only on the tab
+  where you start it. See [PRIVACY.md](PRIVACY.md).
+
+| Clean preview | The review list |
+|---|---|
+| ![The clean preview](public/help/clean.png) | ![The review list](public/help/list.png) |
+
+## What the export looks like
+
+```markdown
+# Redline review — localhost:4321 (1 page, 6 items)
+
+## Page: /blog.html — "Why I moved to Astro"
+
+### 1. ✎ Replace text
+- **Old:** "absolutely a game changer"
+- **New:** "a big help"
+- **Context:** …build times dropped to 4s, which was ⟦absolutely a game changer⟧ for my workflow. I can…
+- **In element:** `article.post > p:nth-of-type(3)` (p)
+- **Under heading:** ## Build speed
+
+### 4. 𝐁 Format: make bold
+- **Text:** "the bundle had grown"
+…
+```
+
+## Install
+
+Redline is not in the Chrome Web Store yet. To install it:
+
+1. Download `redline-<version>.zip` from the [latest release](https://github.com/yaqihou/redline/releases/latest)
+   and unzip it (or [build it from source](#develop)).
+2. Open `chrome://extensions` and turn on **Developer mode** (top right).
+3. Click **Load unpacked** and choose the unzipped folder.
+4. Pin Redline to the toolbar (puzzle icon → pin). A help page opens on first install.
+
+Works in Chrome and other Chromium browsers (Edge, Brave, Arc) with Manifest V3. For `file://` pages,
+enable **Allow access to file URLs** in Redline's details.
+
+## Use
+
+1. Open the page to review and click the Redline icon (or press `Alt+Shift+R`).
+2. **Edit** (`W`, the default): click into text and edit. `Ctrl+Z` undoes, `Ctrl+Alt+M` comments on a selection.
+3. **Element** (`E`): click an element to comment on it; `Shift+click` groups; hover an edge to insert between.
+4. **Relate** (`A`): pick something, then where it relates to.
+5. **Copy** (`Shift+C`) and paste into your agent.
+
+Press `?` in review mode for all shortcuts, or open **⋯ → Help & guide** for the full guide.
+
+| Key | Action |
+|---|---|
+| `Alt+Shift+R` | Review mode on / off |
+| `W` / `E` / `A` | Edit / Element / Relate |
+| `Enter`, `Shift+Enter` | Edit: new paragraph, line break (`Backspace` at a paragraph start joins) |
+| `Ctrl+B` / `I` / `U`, `Ctrl+K` | Edit: bold / italic / underline, link |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Edit: undo / redo |
+| `P` / `L` / `M` / `O` / `V` | Page note / list / preview / open long texts / viewport sizes |
+| `Shift+C` / `Shift+N` | Copy the review / copy only new or changed items |
+| `Esc`, right-click | Cancel the current step (right-click only while something is open) |
+
+## Limits
+
+- Chrome doesn't let extensions run on `chrome://` pages, the Web Store or the PDF viewer.
+- Text in iframes, canvas or closed shadow DOM can't be edited as text; comment on the element instead.
+- The preview is an approximation of the change, not a re-render of your source.
+- Items are found again by their text: if the content changes a lot on reload, some are listed as "not found" (their quotes are kept).
+
+## Develop
+
+```bash
+npm install
+npm run build          # typecheck + Vite builds (content script IIFE + service worker) → dist/
+npm test               # unit tests (vitest + happy-dom)
+npm run e2e            # end-to-end in Chrome for Testing, real mouse and keyboard (after a build)
+npm run serve:fixtures # test pages at http://localhost:4321/blog.html
+npm run screenshots    # regenerate the help/README screenshots
+npm run package        # build and zip into release/
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for details, and [`docs/design.md`](docs/design.md) for the
+design (anchoring, rendering, the edit model) and [`docs/research.md`](docs/research.md) for prior art.
+
+```
+public/                 manifest, icons, help page (copied to dist/)
+src/background.ts       service worker: inject on click, downloads, help page
+src/content/            content script: controller (modes, tools, items), editor (Edit tool),
+                        preview (in-page markup), renderer (highlights, badges), drawer, popover
+src/core/               pure logic, unit-tested: selectors, text index and quotes, edit model, export
+test/unit, test/e2e, test/fixtures
+```
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,35 @@
+{
+  "name": "redline",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "Review any web page like a document, then hand the review to your coding agent.",
+  "scripts": {
+    "build": "tsc --noEmit && vite build -c vite.content.config.ts && vite build -c vite.background.config.ts && node scripts/check-dist.mjs",
+    "dev": "vite build -c vite.content.config.ts --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "serve:fixtures": "node scripts/serve-fixtures.mjs",
+    "e2e": "node test/e2e/run.mjs",
+    "screenshots": "node scripts/screenshots.mjs",
+    "package": "npm run build && node scripts/package.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "happy-dom": "^21.0.4",
+    "puppeteer-core": "^26.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yaqihou/redline.git"
+  },
+  "homepage": "https://github.com/yaqihou/redline#readme",
+  "bugs": {
+    "url": "https://github.com/yaqihou/redline/issues"
+  }
+}

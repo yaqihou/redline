@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Redline: help</title>
+  <link rel="icon" href="icons/32.png">
+  <link rel="stylesheet" href="help.css">
+</head>
+<body>
+<header>
+  <img src="icons/48.png" alt="" width="40" height="40">
+  <div>
+    <h1>Redline</h1>
+    <p class="lede">Review any web page like a document, then hand the review to your coding agent.</p>
+  </div>
+</header>
+
+<nav>
+  <a href="#start">Start</a>
+  <a href="#edit">Edit</a>
+  <a href="#element">Element</a>
+  <a href="#relate">Relate</a>
+  <a href="#preview">Preview</a>
+  <a href="#export">Export</a>
+  <a href="#keys">Keys</a>
+  <a href="#privacy">Privacy</a>
+  <a href="#limits">Limits</a>
+</nav>
+
+<main>
+<section id="start">
+  <h2>Start a review</h2>
+  <ol>
+    <li>Open the page you want to review: your dev server, a staging site, or any page.</li>
+    <li>Click the Redline icon in the toolbar, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>. A thin red frame and a floating toolbar appear.</li>
+    <li>Edit the text, comment on elements, and relate things to each other. Each change becomes an item in the review list.</li>
+    <li>Press <b>Copy</b> and paste the review into your coding agent (Claude Code, Cursor, …), or download it as Markdown or JSON.</li>
+  </ol>
+  <p>Nothing is sent anywhere: the review stays in your browser until you copy or download it. Nothing is saved into the page either: the live preview of your changes is temporary and undone exactly when you leave.</p>
+  <figure><img src="help/edit-markup.png" alt="A page under review: inserted text in green, deleted text struck out, the floating toolbar at the bottom right"></figure>
+</section>
+
+<section id="edit">
+  <h2>Edit: review by editing</h2>
+  <p><b>Edit</b> (<kbd>W</kbd>) is the default tool. Click in any text and work as in a word processor; Redline records each change as a review item:</p>
+  <ul>
+    <li><b>Type</b> to insert. New text appears in green and pushes the rest along.</li>
+    <li><b>Backspace</b> / <b>Delete</b> strike out the page's text, or remove text you typed. Add <kbd>Ctrl</kbd> to work by word.</li>
+    <li><b>Select and type</b> to replace. Double-click selects a word, triple-click a line, <kbd>Shift</kbd>+arrows extend.</li>
+    <li><kbd>Enter</kbd> starts a new paragraph; <kbd>Shift</kbd>+<kbd>Enter</kbd> is a line break. <kbd>Backspace</kbd> at the start of a paragraph joins it to the previous one.</li>
+    <li><kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd>: bold, italic, underline (again to undo).</li>
+    <li><kbd>Ctrl</kbd>+<kbd>K</kbd>: change, add or remove a link. Clicking a link never navigates while you edit.</li>
+    <li><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd> or the small <b>Comment</b> bar on a selection: comment on text, or at the caret.</li>
+    <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>: undo / redo.</li>
+    <li><kbd>Esc</kbd> puts the caret away; single-key shortcuts work again.</li>
+  </ul>
+  <p class="note">Changes are recorded by word: typing "Markup" over "Markdown" is one "replace Markdown with Markup", and editing your own green text again updates the same item.</p>
+  <p class="note">Prefer one change at a time? <b>⋯ → Show the legacy Text tool</b> brings back the Text tool (<kbd>T</kbd>): select text, then choose Comment, Delete, Replace or Insert.</p>
+</section>
+
+<section id="element">
+  <h2>Element: comment on anything</h2>
+  <p><b>Element</b> (<kbd>E</kbd>): hover to see what you would pick, click to comment on it (buttons, images, cards, sections).</p>
+  <ul>
+    <li>Hover near an element's <b>edge</b> to insert something next to it ("a fourth card here").</li>
+    <li><kbd>Shift</kbd>+click to <b>group</b> several elements, then <kbd>Enter</kbd> to comment on all of them.</li>
+    <li><kbd>P</kbd> adds a note about the page as a whole.</li>
+  </ul>
+</section>
+
+<section id="relate">
+  <h2>Relate: two things at once</h2>
+  <p><b>Relate</b> (<kbd>A</kbd>): pick something (an element, or selected text), then click where it relates to: <b>move</b> it there, <b>swap</b> them, <b>match the style</b>, <b>link</b> them, or <b>make them consistent</b>. Press <kbd>A</kbd> on a hovered element or a selection to start from it.</p>
+</section>
+
+<section id="preview">
+  <h2>Preview: see the result</h2>
+  <p>The eye button (<kbd>M</kbd>) cycles <b>Markup → Clean → off</b>.</p>
+  <ul>
+    <li><b>Markup</b>: new text in green, removed text struck out. Edit needs it, and every tool keeps working.</li>
+    <li><b>Clean</b>: the page as if the changes were made (read-only).</li>
+  </ul>
+  <figure><img src="help/clean.png" alt="The same page in the clean preview: the edits look applied"></figure>
+  <p>Long proposed text outside a preview shows as a small chip; click it for a card you can move and resize (<kbd>O</kbd> opens or collapses all).</p>
+</section>
+
+<section id="export">
+  <h2>The list and export</h2>
+  <ul>
+    <li><b>List</b> (<kbd>L</kbd>): every item, in page order. Jump to it, edit it, delete it, add general remarks.</li>
+    <li><b>Copy</b> (<kbd>Shift</kbd>+<kbd>C</kbd>) puts the review on the clipboard as Markdown, written for coding agents: exact quotes to search the sources for, CSS selectors, context and the requested change.</li>
+    <li><kbd>Shift</kbd>+<kbd>N</kbd> copies only what is new or changed since the last export: handy for a second round.</li>
+    <li><b>⋯</b> has JSON, downloads, viewport sizes (Mobile, Tablet, Desktop) and these shortcuts.</li>
+    <li>Tag an item as a <b>question</b> (expects an answer, not a change) or <b>must</b> / <b>nice to have</b> in its popover.</li>
+  </ul>
+  <p>Leaving review mode keeps the last review for this site; the next time Redline offers <b>Restore previous review</b>.</p>
+  <figure><img src="help/list.png" alt="The review list next to the page"></figure>
+</section>
+
+<section id="keys">
+  <h2>Keyboard</h2>
+  <p>Press <kbd>?</kbd> in review mode for the cheat sheet.</p>
+  <table>
+    <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd></td><td>Review mode on / off (change it at <code>chrome://extensions/shortcuts</code>)</td></tr>
+    <tr><td><kbd>W</kbd> <kbd>E</kbd> <kbd>A</kbd></td><td>Edit, Element, Relate</td></tr>
+    <tr><td><kbd>P</kbd> <kbd>L</kbd> <kbd>M</kbd> <kbd>O</kbd> <kbd>V</kbd></td><td>Page note, list, preview, open/collapse long text, viewport</td></tr>
+    <tr><td><kbd>Shift</kbd>+<kbd>C</kbd> / <kbd>Shift</kbd>+<kbd>N</kbd></td><td>Copy review / copy only new or changed</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>Save a popover</td></tr>
+    <tr><td><kbd>Esc</kbd>, right-click</td><td>Cancel the current step (right-click only while something is open)</td></tr>
+  </table>
+</section>
+
+<section id="privacy">
+  <h2>Privacy</h2>
+  <p>Redline has no server and makes no network requests. It runs only on the tab where you start it (the <code>activeTab</code> permission), and only until you leave review mode. Your current review for each site is kept in the browser's local extension storage so it can be restored; Clear in the list removes it. Copy uses your clipboard, Download your downloads folder.</p>
+</section>
+
+<section id="limits">
+  <h2>Limits</h2>
+  <ul>
+    <li>Redline can't run on <code>chrome://</code> pages, the Chrome Web Store or the PDF viewer. For <code>file://</code> pages, enable <b>Allow access to file URLs</b> in Redline's details.</li>
+    <li>Text inside iframes, canvas, and closed shadow DOM can't be reviewed as text; use Element on the outer box.</li>
+    <li>The preview is a good approximation, not a rendering of your source: a new paragraph is shown inside the old one, formatting is applied to the text you picked.</li>
+    <li>Items are found again by their text and position. If the page text changes a lot (a reload with different content), some items may be listed as "not found" with their quotes kept.</li>
+  </ul>
+</section>
+</main>
+<footer>Redline <span id="v"></span> · <a href="https://github.com/yaqihou/redline">Source, issues and updates on GitHub</a> · MIT license</footer>
+<script src="help.js"></script>
+</body>
+</html>
