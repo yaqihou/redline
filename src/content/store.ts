@@ -1,11 +1,14 @@
 // One-slot buffer per origin (design §8, Persistence, "off" mode):
 // the most recent session that had items. Each activation starts fresh and may
 // offer to restore this slot. The slot is replaced as soon as the new session
-// gets its first item, or removed when the user clicks Clear.
+// gets its first item, or removed when the user clicks Clear. The review it
+// replaces is kept one step back (`prev`), so a review started before restoring
+// never costs the earlier one (⋯ → Restore a previous review).
 
 import type { Session } from '../core/types';
 
 const key = (origin: string) => `redline:slot:${origin}`;
+const prevKey = (origin: string) => `redline:prev:${origin}`;
 
 export async function loadSlot(origin: string): Promise<Session | null> {
   try {
@@ -17,9 +20,22 @@ export async function loadSlot(origin: string): Promise<Session | null> {
   }
 }
 
+export async function loadPrev(origin: string): Promise<Session | null> {
+  try {
+    const k = prevKey(origin);
+    return ((await chrome.storage.local.get(k))[k] as Session | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function saveSlot(session: Session): Promise<void> {
   try {
-    await chrome.storage.local.set({ [key(session.origin)]: session });
+    const k = key(session.origin);
+    const old = (await chrome.storage.local.get(k))[k] as Session | undefined;
+    const put: Record<string, Session> = { [k]: session };
+    if (old && old.id !== session.id && old.items?.length) put[prevKey(session.origin)] = old;
+    await chrome.storage.local.set(put);
   } catch (e) {
     console.warn('[redline] could not save session', e);
   }
@@ -27,7 +43,7 @@ export async function saveSlot(session: Session): Promise<void> {
 
 export async function clearSlot(origin: string): Promise<void> {
   try {
-    await chrome.storage.local.remove(key(origin));
+    await chrome.storage.local.remove([key(origin), prevKey(origin)]);
   } catch { /* ignore */ }
 }
 

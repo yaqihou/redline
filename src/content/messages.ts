@@ -41,6 +41,15 @@ export type BridgeResult<T> = { ok: true; data: T } | { ok: false; error: string
 export interface DownloadResult { ok: boolean; id?: number; error?: string }
 export interface ViewportResult { ok: boolean; error?: string; popup?: boolean }
 
+/**
+ * False once the extension was reloaded, updated or removed while this page stayed open: this
+ * content script is then orphaned, and chrome.* calls throw "Extension context invalidated".
+ */
+export function extensionAlive(): boolean {
+  try { return !!chrome.runtime?.id; } catch { return false; }
+}
+
 export function sendToBackground<T = unknown>(msg: BgMessage): Promise<T> {
-  return chrome.runtime.sendMessage(msg) as Promise<T>;
+  // An orphaned script's sendMessage throws synchronously; callers handle a rejection.
+  try { return chrome.runtime.sendMessage(msg) as Promise<T>; } catch (e) { return Promise.reject(e); }
 }

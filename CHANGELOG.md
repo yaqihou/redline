@@ -4,6 +4,18 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-17
+
+### Fixed
+- Reloading or updating Redline while a page was in review mode left the old copy running there:
+  its next action threw "Extension context invalidated", and it could no longer save. It now notices
+  within a moment, restores the page, removes its toolbar and listeners, and says to click the icon
+  again (which offers to restore the review). If a save fails this way, it stops at once instead of
+  letting you keep editing a review that is no longer saved.
+- Starting a new review on a site before restoring the previous one no longer loses the previous one:
+  it is kept one step back. **⋯ → Restore a previous review** brings it back at any time (the start-up
+  offer is a toast that's easy to miss), and swaps again.
+
 ## [0.5.0] - 2026-12-17
 
 ### Added
@@ -57,6 +69,7 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 - Robust anchoring: CSS selector, XPath, text quote with context, nearest heading.
 - Review list; export as Markdown or JSON, by copy or download; restore the previous review.
 
+[0.5.1]: https://github.com/yaqihou/redline/releases/tag/v0.5.1
 [0.5.0]: https://github.com/yaqihou/redline/releases/tag/v0.5.0
 [0.4.0]: https://github.com/yaqihou/redline/releases/tag/v0.4.0
 [0.3.0]: https://github.com/yaqihou/redline/releases/tag/v0.3.0

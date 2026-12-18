@@ -15,7 +15,7 @@ import { h } from './dom';
 import { Drawer } from './drawer';
 import { gapAt, gapLabel, gapLine } from './gaps';
 import { icon, type IconName } from './icons';
-import { sendToBackground, type BridgeJob, type BridgeResult, type DownloadResult, type ViewportResult } from './messages';
+import { extensionAlive, sendToBackground, type BridgeJob, type BridgeResult, type DownloadResult, type ViewportResult } from './messages';
 import { SendPanel, type SendRequest } from './send';
 import { composePrompt } from '../core/send';
 import { clearPageStyles, CROSSHAIR_CSS, setPageStyle } from './page-styles';
@@ -23,7 +23,7 @@ import { Popover, SNIPPETS, type Field, type Mode } from './popover';
 import { Preview, type PreviewMode } from './preview';
 import { anchorRect, box, Renderer, type Draft } from './renderer';
 import { Editor, type InsSel, type SegChange } from './editor';
-import { clearSlot, loadPrefs, loadSlot, savePrefs, saveSlot, type Prefs } from './store';
+import { clearSlot, loadPrefs, loadPrev, loadSlot, savePrefs, saveSlot, type Prefs } from './store';
 import { UI_CSS } from './styles';
 
 type Tool = 'edit' | 'element' | 'text' | 'relate' | null;
@@ -162,9 +162,14 @@ export class Controller {
 
   toggle() { this.on ? this.deactivate() : this.activate(); }
 
+  private aliveTimer = 0;
+
   activate() {
     if (this.on) return;
     this.on = true;
+    document.querySelectorAll('redline-notice').forEach((n) => n.remove()); // left by an earlier, orphaned copy
+    // The extension may be reloaded or updated under this page: notice it and step aside.
+    this.aliveTimer = window.setInterval(() => { if (!extensionAlive()) this.extensionGone(); }, 1500);
     // Fresh session on every activation (design §8); the previous one stays in the slot.
     this.session = newSession();
     this.anchors = new Map();
@@ -183,6 +188,7 @@ export class Controller {
 
   deactivate() {
     if (!this.on) return;
+    clearInterval(this.aliveTimer);
     this.preview.remove();
     this.on = false;
     this.flushSave();
@@ -197,6 +203,31 @@ export class Controller {
     this.hideActionbar();
     this.host.remove();
     void sendToBackground({ type: 'state', on: false, count: 0 }).catch(() => {});
+  }
+
+  /**
+   * The extension was reloaded or updated while this page stayed open. This copy can no longer
+   * save or talk to the extension, and the new one runs separately: restore the page, remove our
+   * UI and listeners, and say how to continue (the review was saved as it was made).
+   */
+  private extensionGone() {
+    clearInterval(this.aliveTimer);
+    try { this.deactivate(); } catch { /* best effort: the page must not keep our listeners */ }
+    if (window.__redline === this) window.__redline = undefined;
+    const host = document.createElement('redline-notice');
+    host.setAttribute('style', 'all: initial; position: fixed; right: 16px; bottom: 16px; z-index: 2147483647;');
+    const root = host.attachShadow({ mode: 'closed' });
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(UI_CSS);
+    root.adoptedStyleSheets = [sheet];
+    const close = () => host.remove();
+    root.append(h('div', { class: 'popover notice rl', role: 'status', style: 'position: static; width: 300px;' },
+      h('div', { class: 'ptitle', text: 'Redline was updated' }),
+      h('div', { class: 'muted', text: 'Review mode closed on this page. Click the Redline icon (Alt+Shift+R) to continue; it offers to restore your review.' }),
+      h('div', { class: 'row' }, h('span', { class: 'tags' }), h('button', { class: 'btn primary', text: 'OK', onclick: close })),
+    ));
+    document.documentElement.append(host);
+    setTimeout(close, 20000);
   }
 
   // ---------------------------------------------------------------- UI shell
@@ -305,6 +336,7 @@ export class Controller {
     this.openMenu(btn, [
       'Export',
       ['Send to agent…', () => this.openSend(), 'send-agent'],
+      ['Restore a previous review…', () => void this.restorePrevious(), 'restore-prev'],
       [`Copy new / changed only (${fresh})`, () => void this.exportAs('md', 'copy', true), 'copy-new'],
       ['Copy as JSON', () => void this.exportAs('json', 'copy'), 'copy-json'],
       ['Download .md', () => void this.exportAs('md', 'download'), 'dl-md'],
@@ -1603,6 +1635,22 @@ export class Controller {
     this.restoreToast = this.toast(`Restore previous review (${n} item${n === 1 ? '' : 's'} · ${status})?`, [['Restore', () => this.restore(slot)]], 20000);
   }
 
+  /**
+   * The review saved before this one (the slot, or the one it replaced), on demand: the start-up
+   * offer is a toast that's easy to miss. The review open now is saved first, so it stays one step back.
+   */
+  private async restorePrevious() {
+    this.flushSave();
+    const slot = await loadSlot(ORIGIN);
+    const pick = slot && slot.id !== this.session.id && slot.items.length ? slot : await loadPrev(ORIGIN);
+    if (!pick || pick.id === this.session.id || !pick.items.length) { this.toast('No earlier review saved for this site'); return; }
+    const kept = this.session.items.length;
+    this.restoreToast?.remove();
+    this.restore(pick);
+    this.touch(false);
+    if (kept) this.toast(`The review you had open (${kept} item${kept === 1 ? '' : 's'}) is kept: ⋯ → Restore a previous review swaps back.`, [], 6000);
+  }
+
   private restore(slot: Session) {
     this.restoreToast = null;
     invalidateTextIndex();
@@ -1630,6 +1678,9 @@ export class Controller {
   private flushSave() {
     clearTimeout(this.saveTimer);
     this.saveTimer = 0;
+    // Orphaned by an extension reload: saving can't work any more, so stop now rather than let
+    // the reviewer keep editing a review that is no longer saved.
+    if (!extensionAlive()) { if (this.on) this.extensionGone(); return; }
     // Only a session with items replaces the slot (design §8).
     if (this.session.items.length) void saveSlot(this.session);
   }

@@ -1096,6 +1096,38 @@ try {
       try { execFileSync('tmux', ['-L', 'redline-e2e', 'kill-server']); } catch { /* gone */ }
     }
   }
+  // ---- A review started before restoring doesn't cost the earlier one ---------------------
+  {
+    const hosts = () => page.evaluate(() => document.querySelectorAll('redline-review').length);
+    if (await hosts()) { await ext.triggerAction(page); await sleep(400); }
+    await ext.triggerAction(page); await sleep(700);
+    const before = Number((await ui('.count'))?.text);
+    check('a fresh activation offers to restore', ((await ui('.toasts'))?.text ?? '').includes('Restore previous review') && before === 0, (await ui('.toasts'))?.text);
+    await page.keyboard.press('p'); await sleep(200);
+    await page.keyboard.type('A new review, started without restoring'); await saveShortcut(); await sleep(500);
+    check('...a new review starts at 1 item (it replaces the saved slot)', Number((await ui('.count'))?.text) === 1, (await ui('.count'))?.text);
+    await clickUi('.tb.more'); await clickUi('.menu [data-act="restore-prev"]'); await sleep(400);
+    const n1 = Number((await ui('.count'))?.text);
+    check('⋯ → Restore a previous review still brings the earlier one back', n1 > 1, `${n1} items`);
+    await clickUi('.tb.more'); await clickUi('.menu [data-act="restore-prev"]'); await sleep(400);
+    check('...and again swaps back to the new one', Number((await ui('.count'))?.text) === 1, (await ui('.count'))?.text);
+  }
+
+  // ---- The extension is reloaded / updated under an open review --------------------
+  {
+    const hosts = () => page.evaluate(() => [document.querySelectorAll('redline-review').length, document.querySelectorAll('redline-notice').length]);
+    if (!(await hosts())[0]) { await ext.triggerAction(page); await sleep(400); }
+    check('(review mode on before the reload)', (await hosts())[0] === 1);
+    const worker = await (await browser.waitForTarget((t) => t.type() === 'service_worker' && t.url().includes(ext.id))).worker();
+    await worker.evaluate(() => chrome.runtime.reload()).catch(() => {});
+    await sleep(2500);
+    await page.keyboard.press('l'); // a shortcut the old copy would have handled (and failed on)
+    await sleep(300);
+    const [rv, nt] = await hosts();
+    check('after an extension reload, the orphaned copy removes its UI', rv === 0, `redline-review: ${rv}`);
+    check('...and says how to continue', nt === 1);
+    check('...without page markup left behind', (await page.evaluate(() => document.querySelectorAll('redline-ins, redline-fmt').length)) === 0);
+  }
   check('no page errors', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('e2e run completed without exceptions', false, e.stack);
