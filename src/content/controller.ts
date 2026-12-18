@@ -20,7 +20,7 @@ import { clearPageStyles, CROSSHAIR_CSS, setPageStyle } from './page-styles';
 import { Popover, SNIPPETS, type Field, type Mode } from './popover';
 import { Preview, type PreviewMode } from './preview';
 import { anchorRect, box, Renderer, type Draft } from './renderer';
-import { Editor, type SegChange } from './editor';
+import { Editor, type InsSel, type SegChange } from './editor';
 import { clearSlot, loadPrefs, loadSlot, savePrefs, saveSlot, type Prefs } from './store';
 import { UI_CSS } from './styles';
 
@@ -132,7 +132,8 @@ export class Controller {
   private groupbar: HTMLElement | null = null;
   private restoreToast: HTMLElement | null = null;
 
-  private pending: { start: number; end: number; range: Range } | null = null;
+  /** `ins`: the selection is inside the proposed text of an edit item (Edit tool). */
+  private pending: { start: number; end: number; range: Range; ins?: InsSel } | null = null;
   private editingAnchor: (() => DOMRect | null) | null = null;
   private down: { x: number; y: number; blocked: boolean } | null = null;
   private hoverEl: Element | null = null;
@@ -238,8 +239,8 @@ export class Controller {
       apply: (changes, kind, joins) => this.applyEdit(changes, kind, joins),
       undo: () => this.undoEdit(),
       redo: () => this.redoEdit(),
-      comment: (start, end) => this.commentFromEditor(start, end),
-      selectionChanged: (range) => this.editorSelection(range),
+      comment: (start, end, ins) => this.commentFromEditor(start, end, ins),
+      selectionChanged: (range, ins) => this.editorSelection(range, ins),
     });
     // Keep typing inside our UI away from page-level key handlers (bubble phase).
     for (const t of ['keydown', 'keyup', 'keypress'] as const) this.host.addEventListener(t, (e) => e.stopPropagation());
@@ -853,6 +854,7 @@ export class Controller {
           it.intent = intent;
           it.target = target;
           if (intent === 'delete') delete it.newText; else it.newText = op.t;
+          if (it.commentOn && !op.t.includes(it.commentOn)) delete it.commentOn; // those words were retyped: the comment is about the edit now
           it.updatedAt = stamp;
         } else {
           const n = this.session.items.reduce((m, i) => Math.max(m, i.n), 0) + 1;
@@ -865,7 +867,7 @@ export class Controller {
         if (!old.id || kept.has(old.id)) continue;
         const it = this.findItem(old.id);
         if (!it) continue;
-        if (it.comment) { it.intent = 'comment'; delete it.newText; it.updatedAt = stamp; } // undone edit, but keep what was said about it
+        if (it.comment) { it.intent = 'comment'; delete it.newText; delete it.commentOn; it.updatedAt = stamp; } // undone edit, but keep what was said about it
         else { this.session.items = this.session.items.filter((i) => i.id !== old.id); this.anchors.delete(old.id); }
       }
     }
@@ -1017,7 +1019,8 @@ export class Controller {
     this.editor.restore(snap.pos);
   }
 
-  private commentFromEditor(start: number, end: number) {
+  private commentFromEditor(start: number, end: number, ins?: InsSel) {
+    if (ins) { this.editItem(ins.id, ins.sub); return; }
     if (start === end) { this.openPoint(start, 'comment'); return; }
     const range = rangeFor(start, end);
     if (!range) return;
@@ -1026,8 +1029,13 @@ export class Controller {
   }
 
   /** A selection made in the editor: offer Comment / Relate next to it. */
-  private editorSelection(range: Range | null) {
+  private editorSelection(range: Range | null, ins?: InsSel) {
     if (!range || this.tool !== 'edit') { if (this.actionbar) this.hideActionbar(); return; }
+    if (ins) { // inside the reviewer's own proposed text: comment on that edit (no page offsets to relate)
+      this.pending = { start: 0, end: 0, range, ins };
+      this.showActionbar(range, true);
+      return;
+    }
     invalidateTextIndex();
     const off = rangeOffsets(range, false);
     if (off.end <= off.start) { this.hideActionbar(); return; }
@@ -1086,8 +1094,8 @@ export class Controller {
       return b;
     };
     this.actionbar = compact ? h('div', { class: 'actionbar rl' },
-      btn('comment:Comment', 'Ctrl+Alt+M', 'Comment on this text', () => this.textAction('comment')),
-      btn('relate:Relate', 'A', 'Move, link or match this text with something else', () => this.textAction('relate')),
+      btn('comment:Comment', 'Ctrl+Alt+M', this.pending?.ins ? 'Comment on these words of your edit' : 'Comment on this text', () => this.textAction('comment')),
+      this.pending?.ins ? null : btn('relate:Relate', 'A', 'Move, link or match this text with something else', () => this.textAction('relate')),
     ) : h('div', { class: 'actionbar rl' },
       btn('comment:Comment', 'C', 'Comment on this text', () => this.textAction('comment')),
       btn('delete:Delete', 'D', 'Suggest deleting this text', () => this.textAction('delete')),
@@ -1122,6 +1130,10 @@ export class Controller {
     this.actionbar?.remove();
     this.actionbar = null;
     window.getSelection()?.removeAllRanges();
+    if (p.ins) {
+      if (action === 'comment') this.editItem(p.ins.id, p.ins.sub);
+      return;
+    }
     if (action === 'insert') {
       this.pending = null;
       this.renderer.setPending(null);
@@ -1366,9 +1378,14 @@ export class Controller {
 
   private findItem(id: string) { return this.session.items.find((i) => i.id === id); }
 
-  private editItem(id: string) {
+  /** Edit an item in the popover. `commentOn`: comment on these words of its proposed text (Edit tool selection). */
+  private editItem(id: string, commentOn?: string) {
     const it = this.findItem(id);
     if (!it) return;
+    const proposed = (it.intent === 'insert' || it.intent === 'replace') && it.target.kind === 'text' ? it.newText ?? '' : '';
+    // The words the comment is about: the new selection, else what it was about before; the whole text means the whole edit.
+    let on = proposed ? commentOn ?? it.commentOn : undefined;
+    if (on && (on === proposed.trim() || !proposed.includes(on))) on = undefined;
     this.hideActionbar();
     const a = this.anchors.get(id);
     const rectFn = () => anchorRect(a) ?? this.drawer.rowRect(id);
@@ -1379,6 +1396,7 @@ export class Controller {
     if (it.intent === 'relate') quote = `${cap(humanTarget(t, 50))}\n→ ${it.ref ? humanTarget(it.ref, 50) : '?'}`;
     else if (t.kind === 'group') quote = t.elements.map((e) => humanTarget({ ...e, kind: 'element' }, 50)).join('\n');
     else if (t.kind === 'page') quote = `About this page as a whole: ${pagePathOf(it.page.url)}`;
+    else if (on) quote = `In your ${it.intent === 'insert' ? 'inserted' : 'new'} text: ${quoted(on, 140)}`;
     else if (t.kind === 'text' && !isPoint(t)) quote = quoted(t.quote.exact, 140);
     else quote = humanTarget(t, 70);
 
@@ -1386,6 +1404,9 @@ export class Controller {
     let modes: Mode[] | undefined;
     if (it.link) fields = [{ key: 'url', label: 'Link address', value: it.link.to, placeholder: it.link.from ? 'Empty removes the link' : 'https://…', rows: 1 }, { key: 'comment', label: 'Note (optional)', value: c }];
     else if (it.intent === 'relate') modes = this.relateModes(it.ref ? this.relationsFor(t, it.ref) : [it.relation ?? 'move'], c);
+    else if (proposed && commentOn !== undefined) { // asked to comment on the edit (Edit tool): the comment comes first
+      fields = [{ key: 'comment', label: on ? 'Comment on these words' : 'Comment', value: c }, { key: 'newText', label: it.intent === 'insert' ? 'Text to insert' : 'Replace with', value: it.newText ?? '', required: it.intent === 'insert' }];
+    }
     else if (it.intent === 'replace') fields = [{ key: 'newText', label: 'Replace with', value: it.newText ?? '' }, { key: 'comment', label: 'Note (optional)', value: c }];
     else if (it.intent === 'insert' && t.kind === 'text') fields = [{ key: 'newText', label: 'Text to insert', value: it.newText ?? '', required: true }, { key: 'comment', label: 'Note (optional)', value: c }];
     else if (it.intent === 'insert') fields = [{ key: 'comment', label: 'What should be inserted here?', value: c, required: true }];
@@ -1410,6 +1431,7 @@ export class Controller {
         if (it.link && 'url' in v) it.link = { ...it.link, to: v.url.trim() };
         const cc = v.comment?.trim();
         if (cc) it.comment = cc; else delete it.comment;
+        if (cc && on && (it.newText ?? '').includes(on)) it.commentOn = on; else delete it.commentOn;
         if (it.intent === 'relate' && ctx.mode) it.relation = ctx.mode as Relation;
         if (ctx.tags.question || ctx.tags.priority) it.tags = ctx.tags; else delete it.tags;
         it.updatedAt = new Date().toISOString();

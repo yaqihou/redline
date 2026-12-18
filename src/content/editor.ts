@@ -16,6 +16,9 @@ export interface Seg { s: number; e: number; block: Element }
 /** A position: a segment (by its block and start) and an offset in its edited text. */
 export interface Pos { block: Element; s: number; c: number }
 
+/** A selection inside one insertion's (or replacement's) proposed text: the item and the selected words. */
+export interface InsSel { id: string; sub: string }
+
 /** One segment's change: the ops before and after (ids carried over). */
 export interface SegChange { seg: Seg; before: Op[]; after: Op[] }
 
@@ -38,10 +41,10 @@ export interface EditorHost {
   link(start: number, end: number): void;
   undo(): void;
   redo(): void;
-  /** Ctrl+Alt+M: comment on the selection (absolute offsets) or at the caret. */
-  comment(start: number, end: number): void;
-  /** Selection made / cleared (the host may show a small bar). */
-  selectionChanged(range: Range | null): void;
+  /** Ctrl+Alt+M: comment on the selection (absolute offsets) or at the caret; `ins`: on part of the reviewer's own proposed text. */
+  comment(start: number, end: number, ins?: InsSel): void;
+  /** Selection made / cleared (the host may show a small bar). `ins`: the selection lies inside one item's proposed text. */
+  selectionChanged(range: Range | null, ins?: InsSel): void;
 }
 
 const EDIT_INTENTS = new Set(['insert', 'delete', 'replace']);
@@ -334,8 +337,32 @@ export class Editor {
   private reportSelection() {
     const o = this.ordered();
     if (!o || this.collapsed) { this.host.selectionChanged(null); return; }
+    const ins = this.insideInsertion(o[0], o[1]);
+    if (ins) {
+      const rs = this.host.insertionRanges(ins.id, ins.k1, ins.k2);
+      if (rs.length) {
+        const r = document.createRange();
+        r.setStart(rs[0].startContainer, rs[0].startOffset);
+        r.setEnd(rs[rs.length - 1].endContainer, rs[rs.length - 1].endOffset);
+        const sub = ins.text.slice(ins.k1, ins.k2).trim();
+        this.host.selectionChanged(sub ? r : null, sub ? { id: ins.id, sub } : undefined);
+        return;
+      }
+    }
     const [s, e] = this.absolute(o[0], o[1]);
     this.host.selectionChanged(offsetsToRange(textIndex(), s, e));
+  }
+
+  /** The span between two positions, if it lies inside one insertion's proposed text (insert or replace). */
+  private insideInsertion(a: Pos, b: Pos): { id: string; k1: number; k2: number; text: string } | null {
+    if (a.s !== b.s) return null;
+    const seg = this.seg(a);
+    if (!seg) return null;
+    const ops = this.ops(seg);
+    const wa = locate(ops, a.c), wb = locate(ops, b.c);
+    if (wa.kind !== 'ins' || wb.kind !== 'ins' || wa.i !== wb.i) return null;
+    const op = ops[wa.i];
+    return op.id ? { id: op.id, k1: wa.k, k2: wb.k, text: op.t } : null;
   }
 
   /** Absolute (original text) offsets for a span between two positions; inserted text maps to its spot. */
@@ -512,14 +539,8 @@ export class Editor {
     const [a, b] = o;
     if (this.collapsed) { this.host.format(key, 0, 0); return; }
     // Entirely inside one insertion: format that proposed text.
-    if (a.s === b.s) {
-      const seg = this.seg(a);
-      if (seg) {
-        const ops = this.ops(seg);
-        const wa = locate(ops, a.c), wb = locate(ops, b.c);
-        if (wa.kind === 'ins' && wb.kind === 'ins' && wa.i === wb.i) { this.host.format(key, 0, 0, ops[wa.i].id); return; }
-      }
-    }
+    const ins = this.insideInsertion(a, b);
+    if (ins) { this.host.format(key, 0, 0, ins.id); return; }
     const [s, e] = this.absolute(a, b);
     this.host.format(key, s, e);
   }
@@ -572,7 +593,12 @@ export class Editor {
     if (mod && e.altKey && (e.code === 'KeyM')) {
       stop();
       const o = this.ordered();
-      if (o) { const [s, end] = this.absolute(o[0], o[1]); this.host.comment(s, end); }
+      if (!o) return;
+      const ins = this.collapsed ? null : this.insideInsertion(o[0], o[1]);
+      const sub = ins?.text.slice(ins.k1, ins.k2).trim();
+      if (ins && sub) { this.host.comment(0, 0, { id: ins.id, sub }); return; }
+      const [s, end] = this.absolute(o[0], o[1]);
+      this.host.comment(s, end);
       return;
     }
     switch (k) {

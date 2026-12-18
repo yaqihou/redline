@@ -214,6 +214,8 @@ describe('toMarkdown: edit-tool items', () => {
       { ...base, id: 'e5', n: 5, intent: 'comment', link: { from: 'https://d.example/', to: '' }, target: t('here') },
       { ...base, id: 'e6', n: 6, intent: 'comment', format: { bold: true, underline: false }, target: t('key point') },
       { ...base, id: 'e7', n: 7, intent: 'insert', newText: 'Note:', format: { italic: true }, target: t('') },
+      { ...base, id: 'e8', n: 8, intent: 'insert', newText: 'with a much faster setup', comment: 'Is this true for Windows too?', commentOn: 'much faster setup', target: t('') },
+      { ...base, id: 'e9', n: 9, intent: 'replace', newText: 'Markup', comment: 'Our product name.', target: t('Markdown') },
     ],
   };
   const md = toMarkdown(s2, { now: '2026-12-09T10:15:00.000Z' });
@@ -238,5 +240,9 @@ describe('toMarkdown: edit-tool items', () => {
     expect(md).toContain('- **Make:** bold');
     expect(md).toContain('- **Remove:** underline');
     expect(md).toContain('- **Format the new text:** italic');
+  });
+  it('comment on part of the new text, and on the whole edit', () => {
+    expect(md).toContain('- **Insert:** "with a much faster setup"\n- **Comment on "much faster setup" (in the new text):** Is this true for Windows too?');
+    expect(md).toContain('- **New:** "Markup"\n- **Comment:** Our product name.');
   });
 });

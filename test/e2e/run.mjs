@@ -940,7 +940,7 @@ try {
       c = await textCoords('everything else');
       await page.mouse.click(c.x1 + 5, c.y1, { count: 2, clickCount: 2 });
       await sleep(250);
-      const ctrlKey = async (code) => { await page.keyboard.down('Control'); await page.keyboard.press(code); await page.keyboard.up('Control'); await sleep(300); };
+      const ctrlKey = async (code, { alt = false } = {}) => { await page.keyboard.down('Control'); if (alt) await page.keyboard.down('Alt'); await page.keyboard.press(code); if (alt) await page.keyboard.up('Alt'); await page.keyboard.up('Control'); await sleep(300); };
       await ctrlKey('KeyB');
       const f1 = await fmt();
       check('Ctrl+B makes the selected page text bold in the page', f1.some(([t, w]) => t === 'everything' && Number(w) >= 700), JSON.stringify(f1));
@@ -967,6 +967,28 @@ try {
       await sleep(100);
       await ctrlKey('KeyB');
       check('Ctrl+B inside inserted text formats that item (no new item)', Number(await count()) === n4 + 1, `${n4} → ${await count()} ${JSON.stringify(await fmt())} ${(await ui('.edit-sel'))?.html}`);
+      // comment on some words of the reviewer's own inserted text: it goes onto that item
+      {
+        const r2 = await page.evaluate(() => {
+          const h = [...document.querySelectorAll('redline-ins')].find((e) => e.parentElement?.textContent.includes('Builds in') && getComputedStyle(e).display === 'inline');
+          const b = [...h.getClientRects()].pop();
+          return { x: b.right - 2, y: b.top + b.height / 2 };
+        });
+        await page.mouse.click(r2.x, r2.y);
+        await sleep(200);
+        await page.keyboard.down('Shift');
+        for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
+        await page.keyboard.up('Shift');
+        await sleep(200);
+        const bar = (await ui('.actionbar'))?.text ?? '';
+        check('a selection inside inserted text offers Comment (not Relate)', bar.includes('Comment') && !bar.includes('Relate'), bar);
+        await ctrlKey('KeyM', { alt: true });
+        const pop = (await ui('.popover'))?.text ?? '';
+        check('Ctrl+Alt+M there opens that edit, quoting the selected words', pop.includes('In your inserted text') && pop.includes('Comment on these words'), pop);
+        await page.keyboard.type('Is it that fast?');
+        await saveShortcut();
+        check('...and saves the comment on the same item (no new item)', Number(await count()) === n4 + 1, `${n4} → ${await count()}`);
+      }
       await page.keyboard.press('Escape');
       await page.keyboard.press('m'); await sleep(200); await page.keyboard.press('m'); await sleep(300); // clean → off
       check('formatting is undone exactly when the preview goes off', (await page.evaluate(() => document.querySelectorAll('redline-fmt').length)) === 0, `${await page.evaluate(() => document.querySelectorAll('redline-fmt').length)} ${(await ui('.preview'))?.text}`);
@@ -982,6 +1004,7 @@ try {
     check('MD: link change with old and new address', mdF.includes('Change link') && mdF.includes('**New address:** https://docs.astro.build/en/concepts/islands/#overview'));
     check('MD: format page text', mdF.includes('Format: make italic') && mdF.includes('- **Make:** italic'));
     check('MD: format inserted text', mdF.includes('- **Format the new text:** bold'), (mdF.match(/.*Really fast.*/) ?? [''])[0]);
+    check('MD: comment on words of the inserted text', /- \*\*Comment on "[^"]+" \(in the new text\):\*\* Is it that fast\?/.test(mdF), (mdF.match(/.*Is it that fast.*/) ?? [''])[0]);
     check('MD: add link', mdF.includes('Add link') && mdF.includes('**Make it a link to:** https://en.wikipedia.org/wiki/HTML'));
     await shot('11-edit-paragraphs-links');
   }

@@ -102,7 +102,7 @@ export class Drawer {
     }
     // Only rebuild when something visible changed: pages that mutate constantly
     // trigger frequent refreshes, and rebuilding rows under the pointer eats clicks.
-    const sig = JSON.stringify([v.currentUrl, v.session.exportedAt, [...v.orphaned], v.items.map((i) => [i.id, i.n, i.intent, i.comment, i.newText, i.page.url, i.relation, i.tags, i.exportedAt, i.updatedAt])]);
+    const sig = JSON.stringify([v.currentUrl, v.session.exportedAt, [...v.orphaned], v.items.map((i) => [i.id, i.n, i.intent, i.comment, i.commentOn, i.newText, i.page.url, i.relation, i.tags, i.exportedAt, i.updatedAt])]);
     if (sig === this.lastSig) return;
     this.lastSig = sig;
     const n = v.items.length;
@@ -129,7 +129,7 @@ export class Drawer {
           h('div', { class: 'main' },
             h('div', { class: 'kind' }, itemTitle(it).replace(/^\S+\s/, '').replace(/ · .*$/, ''), v.session.exportedAt && isNew(it) ? h('span', { class: 'newdot', text: 'new', title: 'Not in the last export' }) : null),
             describe(it),
-            it.comment ? h('div', { class: 'note', text: it.comment }) : null,
+            it.comment ? h('div', { class: 'note', text: it.commentOn ? `On “${it.commentOn}”: ${it.comment}` : it.comment }) : null,
             it.tags?.question || it.tags?.priority ? h('div', { class: 'tagline' }, ...[it.tags.question && 'Question', it.tags.priority === 'must' && 'Must', it.tags.priority === 'nice' && 'Nice to have'].filter((x): x is string => !!x).map((x) => h('span', { class: 'pill', text: x }))) : null,
             here && orphan ? h('div', { class: 'flag', text: '⚠ Not found on this page (still exported)' }) : null,
             !here ? h('div', { class: 'flag', text: 'On another page' }) : null,

@@ -4,6 +4,12 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
+### Added
+- Edit: select words in your own new text (an insertion or a replacement) to comment on them, from the
+  Comment bar or with `Ctrl+Alt+M`. The comment goes onto that edit, and the export says which words it is about.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added
@@ -40,4 +46,5 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 - Robust anchoring: CSS selector, XPath, text quote with context, nearest heading.
 - Review list; export as Markdown or JSON, by copy or download; restore the previous review.
 
+[0.4.0]: https://github.com/yaqihou/redline/releases/tag/v0.4.0
 [0.3.0]: https://github.com/yaqihou/redline/releases/tag/v0.3.0

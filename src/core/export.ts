@@ -155,7 +155,11 @@ function elementLines(t: ElementTarget): string[] {
 function itemMarkdown(it: Item, orphaned: boolean): string[] {
   const L: string[] = [`### ${it.n}. ${itemTitle(it)}${tagSuffix(it)}`];
   const t = it.target;
-  const comment = () => { if (it.comment) L.push(`- **Comment:** ${it.comment}`); };
+  const comment = () => {
+    if (!it.comment) return;
+    const on = it.commentOn && (it.intent === 'insert' || it.intent === 'replace') ? it.commentOn : '';
+    L.push(on ? `- **Comment on ${q(on)} (in the new text):** ${it.comment}` : `- **Comment:** ${it.comment}`);
+  };
   const heading = (h?: string) => { if (h) L.push(`- **Under heading:** ${h}`); };
   const env = () => { const [w, h] = it.env.viewport; L.push(`- **Env:** ${w}×${h} @${it.env.dpr}x, ${it.env.colorScheme}`); };
 

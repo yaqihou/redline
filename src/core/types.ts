@@ -106,6 +106,8 @@ export interface Item {
    */
   format?: Format;
   comment?: string;
+  /** insert / replace: the comment is about this part of the proposed text (absent: about the whole edit). */
+  commentOn?: string;
   relation?: Relation;            // intent 'relate'
   ref?: Target;                   // intent 'relate': the second anchor
   tags?: Tags;
