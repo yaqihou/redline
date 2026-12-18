@@ -15,7 +15,9 @@ import { h } from './dom';
 import { Drawer } from './drawer';
 import { gapAt, gapLabel, gapLine } from './gaps';
 import { icon, type IconName } from './icons';
-import { sendToBackground, type DownloadResult, type ViewportResult } from './messages';
+import { sendToBackground, type BridgeJob, type BridgeResult, type DownloadResult, type ViewportResult } from './messages';
+import { SendPanel, type SendRequest } from './send';
+import { composePrompt } from '../core/send';
 import { clearPageStyles, CROSSHAIR_CSS, setPageStyle } from './page-styles';
 import { Popover, SNIPPETS, type Field, type Mode } from './popover';
 import { Preview, type PreviewMode } from './preview';
@@ -125,6 +127,7 @@ export class Controller {
   private status!: HTMLElement;
   private renderer!: Renderer;
   private popover!: Popover;
+  private sendPanel!: SendPanel;
   private drawer!: Drawer;
   private actionbar: HTMLElement | null = null;
   private menu: HTMLElement | null = null;
@@ -215,6 +218,15 @@ export class Controller {
     this.toolbar = this.buildToolbar();
     this.root.append(h('div', { class: 'frame' }), this.layer, this.hoverBox, this.hoverGapEl, this.hoverLabel, this.toolbar, this.status, this.toasts);
     this.popover = new Popover(this.root);
+    this.sendPanel = new SendPanel({
+      root: this.root,
+      origin: () => this.session.origin,
+      pageUrl: () => currentPage().url,
+      counts: () => ({ all: this.session.items.length, fresh: this.session.items.filter(isNew).length }),
+      send: (req) => this.sendToAgent(req),
+      openSetup: () => void sendToBackground({ type: 'help', section: 'agent' }).catch(() => {}),
+      onClose: () => { if (this.editor?.active) this.editor.render(); },
+    });
     this.drawer = new Drawer(this.root, {
       onJump: (id) => this.jumpTo(id),
       onEdit: (id) => this.editItem(id),
@@ -268,6 +280,7 @@ export class Controller {
       h('span', { class: 'sep' }),
       h('button', { class: 'tb list', title: 'Review list (L)', 'aria-label': 'Review list', onclick: () => this.toggleDrawer() }, icon('list'), h('span', { class: 'count', text: '0' })),
       this.tb('copy', 'Copy', 'Copy review as Markdown (Shift+C)', () => void this.exportAs('md', 'copy'), 'copy'),
+      this.tb('send', 'Send', 'Send to your coding agent, with instructions (Shift+S)', () => this.openSend(), 'send'),
       this.tb('more', '', 'More: export, viewport size, shortcuts', (e) => this.openMoreMenu(e.currentTarget as HTMLElement), 'more'),
       this.tb('close', '', 'Exit review mode (Esc Esc)', () => this.deactivate(), 'exit'),
     );
@@ -291,6 +304,7 @@ export class Controller {
     const fresh = this.session.items.filter(isNew).length;
     this.openMenu(btn, [
       'Export',
+      ['Send to agent…', () => this.openSend(), 'send-agent'],
       [`Copy new / changed only (${fresh})`, () => void this.exportAs('md', 'copy', true), 'copy-new'],
       ['Copy as JSON', () => void this.exportAs('json', 'copy'), 'copy-json'],
       ['Download .md', () => void this.exportAs('md', 'download'), 'dl-md'],
@@ -373,7 +387,7 @@ export class Controller {
         sec('Element tool'),
         row('Shift+click', 'Add / remove an element in a group'), row('Enter', 'Comment on the group'), row('Edge hover', 'Insert between elements'),
         sec('Review'),
-        row('P', 'Page note (about this page as a whole)'), row('L', 'Item list'), row('Shift+C', 'Copy Markdown'), row('Shift+N', 'Copy new / changed only'), row('V', 'Viewport presets'), row('?', 'This help'),
+        row('P', 'Page note (about this page as a whole)'), row('L', 'Item list'), row('Shift+C', 'Copy Markdown'), row('Shift+N', 'Copy new / changed only'), row('Shift+S', 'Send to your agent (with instructions)'), row('V', 'Viewport presets'), row('?', 'This help'),
         row('Ctrl+Enter', 'Save a popover'), row('Esc', 'Close / cancel → tool off → exit'), row('M', 'Preview edits in the page: markup → clean → off'), row('O', 'Open / collapse all long proposed texts'), row('Right-click', 'Cancel, like Esc (while picking or a popover is open)'), row('Alt+Shift+R', 'Toggle review mode'),
       ),
       h('button', { class: 'guide', text: 'Open the full guide ↗', onclick: (e: MouseEvent) => { e.stopPropagation(); void sendToBackground({ type: 'help' }).catch(() => {}); } }),
@@ -604,7 +618,7 @@ export class Controller {
       e.stopImmediatePropagation();
       return this.escape(e);
     }
-    if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e) || this.popover.isOpen) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e) || this.popover.isOpen || this.sendPanel.isOpen) return;
     // Our shadow root is closed, so composedPath() stops at the host: ask the root what has focus.
     if (this.fromUi(e) && this.root.activeElement?.matches('textarea, input')) return;
     const k = e.key;
@@ -616,6 +630,7 @@ export class Controller {
     if (this.cheat) return this.toggleCheat();
     if (this.menu) return this.closeMenu();
     if (this.popover.isOpen) return this.popover.cancel();
+    if (this.sendPanel.isOpen) return this.sendPanel.close();
     if (this.actionbar) { this.hideActionbar(); window.getSelection()?.removeAllRanges(); if (this.editor.active) this.editor.clear(); return; }
     if (this.editor.active) return this.editor.clear();
     if (this.relateSrc) return this.cancelRelate(true);
@@ -677,6 +692,7 @@ export class Controller {
       case 'p': this.addPageNote(); return true;
       case 'C': void this.exportAs('md', 'copy'); return true;
       case 'N': void this.exportAs('md', 'copy', true); return true;
+      case 'S': this.openSend(); return true;
       case 'm': this.cyclePreview(); return true;
       case 'o': this.renderer.setNotesOpen(this.renderer.openNotes === 0); return true;
       case 'v': this.openViewportMenu(this.toolbar.querySelector('.more') as HTMLElement); return true;
@@ -1654,6 +1670,37 @@ export class Controller {
       for (const it of this.session.items) if (!only || only.has(it.id)) it.exportedAt = opts.now;
       this.touch();
     }
+  }
+
+  // ---------------------------------------------------------------- send to agent (design §14)
+
+  private openSend() {
+    this.closeMenu();
+    if (this.popover.isOpen) this.popover.cancel();
+    this.hideActionbar();
+    void this.sendPanel.open();
+  }
+
+  private async sendToAgent(req: SendRequest): Promise<string | null> {
+    const page = currentPage();
+    const only = req.scope === 'new' ? new Set(this.session.items.filter(isNew).map((i) => i.id)) : undefined;
+    const withReview = req.scope !== 'none' && (only ? only.size > 0 : this.session.items.length > 0);
+    const opts = { now: new Date().toISOString(), order: this.documentOrder(), orphaned: this.orphaned(), only };
+    const prompt = composePrompt({ instructions: req.instructions, review: withReview ? toMarkdown(this.session, opts) : '', url: page.url, title: page.title });
+    if (!prompt) return 'Nothing to send.';
+    const res = await sendToBackground<BridgeResult<BridgeJob>>({
+      type: 'bridge', op: 'send',
+      body: { target: req.target.id, prompt, url: page.url, title: page.title, review: withReview ? JSON.parse(toJSON(this.session, opts)) : undefined, submit: req.submit },
+    }).catch((e) => ({ ok: false, error: String(e) }) as BridgeResult<BridgeJob>);
+    if (!res.ok) return res.error;
+    if (withReview) {
+      // Like Copy: the items are now "sent", so "new only" starts from here next time.
+      this.session.exportedAt = opts.now;
+      for (const it of this.session.items) if (!only || only.has(it.id)) it.exportedAt = opts.now;
+      this.touch();
+    }
+    this.toast(`Sent to ${res.data.where ?? req.target.label}`, [], 5000);
+    return null;
   }
 
   private async copy(text: string): Promise<boolean> {

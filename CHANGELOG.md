@@ -4,6 +4,17 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
+### Added
+- **Send to agent** (`Shift+S`, toolbar **Send**): hand the review to a coding agent on your computer
+  through the new optional [Redline bridge](bridge/README.md) (`bridge/redline-bridge.py`, Python, no
+  dependencies). Targets: an agent already running in a tmux pane (pasted, then Enter), a session of a messaging tool you configure,
+  or a new agent for the site's project (tmux window or headless). Type instructions for each send, or
+  send instructions alone; recent ones are offered again. Choose all items or only new / changed ones.
+- Help page: **Send to your agent** section to connect the bridge (port, token). Redline asks for the
+  optional permission to reach `http://127.0.0.1` only then.
+
 ## [0.4.0] - 2026-12-17
 
 ### Added
@@ -46,5 +57,6 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 - Robust anchoring: CSS selector, XPath, text quote with context, nearest heading.
 - Review list; export as Markdown or JSON, by copy or download; restore the previous review.
 
+[0.5.0]: https://github.com/yaqihou/redline/releases/tag/v0.5.0
 [0.4.0]: https://github.com/yaqihou/redline/releases/tag/v0.4.0
 [0.3.0]: https://github.com/yaqihou/redline/releases/tag/v0.3.0

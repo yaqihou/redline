@@ -6,7 +6,8 @@
 //
 // Usage: npm run build && npm run e2e   (CHROME=/path/to/chrome to override; HEADFUL=1 to watch)
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +42,16 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(join(OUT, 'downloads'), { recursive: true });
 if (!existsSync(join(DIST, 'manifest.json'))) throw new Error('dist/ missing: run npm run build first');
 
+// Load a copy of dist/ whose manifest already grants the optional bridge permission
+// (http://127.0.0.1): Chrome would ask for it in a dialog the test can't click.
+const EXT = join(OUT, 'ext');
+cpSync(DIST, EXT, { recursive: true });
+{
+  const m = JSON.parse(readFileSync(join(EXT, 'manifest.json'), 'utf8'));
+  m.host_permissions = [...(m.host_permissions ?? []), ...(m.optional_host_permissions ?? [])];
+  writeFileSync(join(EXT, 'manifest.json'), JSON.stringify(m, null, 2));
+}
+
 const server = await serve(PORT);
 // A throwaway profile whose download directory is test/e2e/out/downloads, so
 // chrome.downloads behaves as in a real profile (the CDP download override would
@@ -56,7 +67,7 @@ const browser = await puppeteer.launch({
   userDataDir: profile,
   headless: !process.env.HEADFUL,
   pipe: true,
-  enableExtensions: [DIST],
+  enableExtensions: [EXT],
   // A real window size (not emulated metrics), so viewport presets can actually resize it.
   defaultViewport: null,
   args: ['--no-first-run', '--no-default-browser-check', '--window-size=1280,1000'],
@@ -1007,6 +1018,83 @@ try {
     check('MD: comment on words of the inserted text', /- \*\*Comment on "[^"]+" \(in the new text\):\*\* Is it that fast\?/.test(mdF), (mdF.match(/.*Is it that fast.*/) ?? [''])[0]);
     check('MD: add link', mdF.includes('Add link') && mdF.includes('**Make it a link to:** https://en.wikipedia.org/wiki/HTML'));
     await shot('11-edit-paragraphs-links');
+  }
+  // ---- Send to agent: through the bridge into a tmux pane ------------------
+  const hasTools = ['tmux', 'python3'].every((t) => { try { execFileSync('which', [t]); return true; } catch { return false; } });
+  if (!hasTools) console.log('(skipped Send to agent: needs tmux and python3)');
+  else {
+    const BPORT = Number(process.env.E2E_BRIDGE_PORT) || 7398;
+    const bhome = join(OUT, 'bridge'), proj = join(OUT, 'proj'), got = join(OUT, 'pane.txt');
+    mkdirSync(bhome, { recursive: true }); mkdirSync(proj, { recursive: true });
+    writeFileSync(join(bhome, 'config.json'), JSON.stringify({
+      tmux: ['tmux', '-L', 'redline-e2e'], agent_commands: ['cat'], paste_delay: 0.2,
+      jobs_dir: join(bhome, 'jobs'), projects: [{ match: `${BASE}/*`, dir: proj }],
+    }));
+    const env = { ...process.env, REDLINE_BRIDGE_HOME: bhome };
+    const bridgeScript = resolve(here, '../../bridge/redline-bridge.py');
+    const token = execFileSync('python3', [bridgeScript, 'token'], { env }).toString().trim();
+    execFileSync('tmux', ['-L', 'redline-e2e', 'new-session', '-d', '-s', 'agent', '-c', proj, `cat > ${got}`]);
+    const bridgeProc = spawn('python3', [bridgeScript, 'serve', '--port', String(BPORT)], { env, stdio: 'ignore' });
+    try {
+      for (let i = 0; i < 50; i++) { try { if ((await fetch(`http://127.0.0.1:${BPORT}/health`)).ok) break; } catch { /* starting */ } await sleep(100); }
+      const r403 = await fetch(`http://127.0.0.1:${BPORT}/targets`, { headers: { 'X-Redline-Token': token, Origin: 'https://evil.example' } });
+      check('bridge refuses requests from web pages', r403.status === 403);
+      const r401 = await fetch(`http://127.0.0.1:${BPORT}/targets`, { headers: { 'X-Redline-Token': 'wrong' } });
+      check('bridge refuses a wrong token', r401.status === 401);
+
+      // Not connected yet: the panel says so and points to the setup.
+      await clickUi('.tb.send');
+      await sleep(600);
+      check('Send opens "Send to your agent"', ((await ui('.sendp'))?.text ?? '').includes('Send to your agent'));
+      check('...not connected: it offers the setup', ((await ui('.sendp .status'))?.text ?? '').includes('Set up the bridge'), (await ui('.sendp .status'))?.text);
+      await page.keyboard.press('Escape'); await sleep(150);
+      check('Esc closes it', !(await ui('.sendp')));
+
+      // Connect on the help page.
+      const helpPage = await browser.newPage();
+      await helpPage.goto(`chrome-extension://${ext.id}/help.html#agent`);
+      await helpPage.type('#bridge-port', String(BPORT));
+      await helpPage.type('#bridge-token', token);
+      await helpPage.click('#bridge-form button[type=submit]');
+      await helpPage.waitForFunction(() => /Connected|bridge|token/.test(document.getElementById('bridge-status')?.textContent ?? ''), { timeout: 5000 }).catch(() => {});
+      await sleep(300);
+      const st = await helpPage.$eval('#bridge-status', (e) => e.textContent);
+      check('help page connects to the bridge', st.startsWith('Connected'), st);
+      await helpPage.close();
+      await page.bringToFront();
+
+      // Send the review with instructions into the pane.
+      await clickUi('.tb.send');
+      await sleep(900);
+      const opts = (await ui('.sendp select'))?.html ?? '';
+      check('targets list the agent pane in this site\'s project (★, preselected)', opts.includes('★') && opts.includes('cat'), opts.slice(0, 300));
+      check('...and the launchers for a new agent', opts.includes('New Claude Code in a tmux window'));
+      await page.keyboard.type('Make a plan first.');
+      await shot('12-send-to-agent');
+      await page.keyboard.down('Control'); await page.keyboard.press('Enter'); await page.keyboard.up('Control');
+      let text = '';
+      for (let i = 0; i < 40 && !text.includes('#'); i++) { await sleep(150); text = existsSync(got) ? readFileSync(got, 'utf8') : ''; }
+      check('Send pastes instructions + review into the pane', text.startsWith('Make a plan first.\n\nThe review follows.\n\n# Redline review'), text.slice(0, 120));
+      for (let i = 0; i < 30 && (await ui('.sendp')); i++) await sleep(100);
+      check('...and the panel closes with a toast', !(await ui('.sendp')) && ((await ui('.toasts'))?.text ?? '').includes('Sent to'), (await ui('.toasts'))?.text);
+      writeOut('sent-to-pane.md', text);
+
+      // Instructions only: remembered target, recent instruction offered. (Shift+S opens it too.)
+      await page.keyboard.press('Escape'); await sleep(150);
+      await page.keyboard.down('Shift'); await page.keyboard.press('KeyS'); await page.keyboard.up('Shift');
+      await sleep(900);
+      check('recent instructions are offered as chips', ((await ui('.sendp .snippets'))?.text ?? '').includes('Make a plan first.'));
+      check('Shift+S opens it', !!(await ui('.sendp')));
+      await clickUi('.sendp .mode[data-scope="none"]');
+      await clickUi('.sendp textarea');
+      await page.keyboard.type('The footer overlaps on mobile; fix it.');
+      await page.keyboard.down('Control'); await page.keyboard.press('Enter'); await page.keyboard.up('Control');
+      for (let i = 0; i < 40 && !text.includes('About this page'); i++) { await sleep(150); text = readFileSync(got, 'utf8'); }
+      check('instructions alone are sent, naming the page', /The footer overlaps on mobile; fix it\.\n\n\(About this page: .*localhost/.test(text), text.slice(-160));
+    } finally {
+      bridgeProc.kill();
+      try { execFileSync('tmux', ['-L', 'redline-e2e', 'kill-server']); } catch { /* gone */ }
+    }
   }
   check('no page errors', errors.length === 0, errors.join(' | '));
 } catch (e) {

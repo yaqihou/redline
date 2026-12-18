@@ -23,6 +23,7 @@
   <a href="#relate">Relate</a>
   <a href="#preview">Preview</a>
   <a href="#export">Export</a>
+  <a href="#agent">Send to agent</a>
   <a href="#keys">Keys</a>
   <a href="#privacy">Privacy</a>
   <a href="#limits">Limits</a>
@@ -35,7 +36,7 @@
     <li>Open the page you want to review: your dev server, a staging site, or any page.</li>
     <li>Click the Redline icon in the toolbar, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>. A thin red frame and a floating toolbar appear.</li>
     <li>Edit the text, comment on elements, and relate things to each other. Each change becomes an item in the review list.</li>
-    <li>Press <b>Copy</b> and paste the review into your coding agent (Claude Code, Cursor, …), or download it as Markdown or JSON.</li>
+    <li>Press <b>Copy</b> and paste the review into your coding agent (Claude Code, Cursor, …), or download it as Markdown or JSON. Or <a href="#agent">send it</a> straight to an agent running on this computer.</li>
   </ol>
   <p>Nothing is sent anywhere: the review stays in your browser until you copy or download it. Nothing is saved into the page either: the live preview of your changes is temporary and undone exactly when you leave.</p>
   <figure><img src="help/edit-markup.png" alt="A page under review: inserted text in green, deleted text struck out, the floating toolbar at the bottom right"></figure>
@@ -98,6 +99,31 @@
   <figure><img src="help/list.png" alt="The review list next to the page"></figure>
 </section>
 
+<section id="agent">
+  <h2>Send to your coding agent</h2>
+  <p><b>Send</b> (<kbd>Shift</kbd>+<kbd>S</kbd>) hands the review straight to a coding agent on this computer, with instructions you type for this send ("make a plan first", "only answer the questions") or a new request on its own. No copy and paste.</p>
+  <ul>
+    <li><b>An agent already running in tmux</b> (Claude Code, Codex, …): the prompt is pasted into its pane as one paste, then Enter (untick <b>Press Enter after pasting</b> to check it first). Panes inside this site's project folder are marked ★.</li>
+    <li><b>A session of a messaging tool</b> you set up in the bridge's config: the review arrives as a message.</li>
+    <li><b>A new agent</b> for this site's project: in a new tmux window, or headless.</li>
+  </ul>
+  <p>What to send: the whole review, only items new or changed since the last copy / send, or the instructions alone. Redline remembers the target for each site and your recent instructions.</p>
+  <h3>Set up once</h3>
+  <ol>
+    <li>Get the bridge: <code>bridge/redline-bridge.py</code> in the <a href="https://github.com/yaqihou/redline/tree/main/bridge">Redline repository</a> (Python 3.10+, nothing to install). Start it: <code>python3 redline-bridge.py serve</code>. On Linux, <code>python3 redline-bridge.py install-service</code> starts it on demand instead.</li>
+    <li>Tell it which site belongs to which project folder (for new agents, and the ★): <code>python3 redline-bridge.py config</code> shows where the config file goes and an example.</li>
+    <li>Paste its token below (<code>python3 redline-bridge.py token</code>) and press <b>Connect</b>. Chrome asks once to let Redline reach <code>127.0.0.1</code>.</li>
+  </ol>
+  <form id="bridge-form" class="bridge" autocomplete="off">
+    <label>Port <input id="bridge-port" type="number" min="1" max="65535" placeholder="7339"></label>
+    <label class="grow">Token <input id="bridge-token" type="password" placeholder="printed by redline-bridge.py token"></label>
+    <button type="submit">Connect</button>
+    <button type="button" id="bridge-forget" class="ghost">Disconnect</button>
+  </form>
+  <p id="bridge-status" class="note" role="status"></p>
+  <p class="note">The bridge listens on 127.0.0.1 only, needs the token, and refuses requests from web pages. Redline only names a target; the commands it runs come from the bridge's own config.</p>
+</section>
+
 <section id="keys">
   <h2>Keyboard</h2>
   <p>Press <kbd>?</kbd> in review mode for the cheat sheet.</p>
@@ -106,6 +132,7 @@
     <tr><td><kbd>W</kbd> <kbd>E</kbd> <kbd>A</kbd></td><td>Edit, Element, Relate</td></tr>
     <tr><td><kbd>P</kbd> <kbd>L</kbd> <kbd>M</kbd> <kbd>O</kbd> <kbd>V</kbd></td><td>Page note, list, preview, open/collapse long text, viewport</td></tr>
     <tr><td><kbd>Shift</kbd>+<kbd>C</kbd> / <kbd>Shift</kbd>+<kbd>N</kbd></td><td>Copy review / copy only new or changed</td></tr>
+    <tr><td><kbd>Shift</kbd>+<kbd>S</kbd></td><td>Send to your coding agent, with instructions</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>Save a popover</td></tr>
     <tr><td><kbd>Esc</kbd>, right-click</td><td>Cancel the current step (right-click only while something is open)</td></tr>
   </table>
@@ -113,7 +140,7 @@
 
 <section id="privacy">
   <h2>Privacy</h2>
-  <p>Redline has no server and makes no network requests. It runs only on the tab where you start it (the <code>activeTab</code> permission), and only until you leave review mode. Your current review for each site is kept in the browser's local extension storage so it can be restored; Clear in the list removes it. Copy uses your clipboard, Download your downloads folder.</p>
+  <p>Redline has no server and makes no network requests, except to your own Redline bridge on <code>127.0.0.1</code> if you set one up (Send to agent). It runs only on the tab where you start it (the <code>activeTab</code> permission), and only until you leave review mode. Your current review for each site is kept in the browser's local extension storage so it can be restored; Clear in the list removes it. Copy uses your clipboard, Download your downloads folder, Send your local bridge.</p>
 </section>
 
 <section id="limits">

@@ -23,6 +23,7 @@ const PATHS = {
   collapse: 'M9 6l6 6-6 6',
   minimize: 'M6 12h12',
   caret: 'M9 4h6M9 20h6M12 4v16',
+  send: 'M21 3 10 14M21 3l-7 18-4-7-7-4z',
   eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
 } as const;
 

@@ -6,8 +6,11 @@
 // - Viewport presets: move the tab into a popup window of the requested size
 //   (popups can be narrower than normal windows), and back again. Moving a tab
 //   keeps its document alive, so the review session survives.
+// - Send to agent: requests to the local Redline bridge (design §14). Settings
+//   (port, token) are saved by the help page, which also asks for the optional
+//   permission to reach http://127.0.0.1.
 
-import type { BgMessage } from './content/messages';
+import type { BgMessage, BridgeResult } from './content/messages';
 
 chrome.action.onClicked.addListener(async (tab) => {
   if (tab.id === undefined) return;
@@ -69,6 +72,33 @@ async function restoreViewport(tab: chrome.tabs.Tab) {
   return { ok: true, popup: false };
 }
 
+const BRIDGE_KEY = 'redline:bridge';
+const BRIDGE_ORIGIN = 'http://127.0.0.1/*';
+const DEFAULT_BRIDGE_PORT = 7339;
+
+async function bridge<T>(path: string, init?: { method: 'POST'; body: unknown }): Promise<BridgeResult<T>> {
+  const s = ((await chrome.storage.local.get(BRIDGE_KEY))[BRIDGE_KEY] ?? {}) as { port?: number; token?: string };
+  if (!s.token) return { ok: false, setup: true, error: 'Not connected to the Redline bridge yet.' };
+  if (!(await chrome.permissions.contains({ origins: [BRIDGE_ORIGIN] }))) {
+    return { ok: false, setup: true, error: 'Redline needs your permission to reach the bridge on 127.0.0.1.' };
+  }
+  const port = s.port || DEFAULT_BRIDGE_PORT;
+  let res: Response;
+  try {
+    res = await fetch(`http://127.0.0.1:${port}${path}`, {
+      method: init?.method ?? 'GET',
+      headers: { 'X-Redline-Token': s.token, ...(init ? { 'Content-Type': 'application/json' } : {}) },
+      body: init ? JSON.stringify(init.body) : undefined,
+    });
+  } catch {
+    return { ok: false, error: `No bridge answers on 127.0.0.1:${port}. Start it: python3 bridge/redline-bridge.py serve` };
+  }
+  const data = await res.json().catch(() => ({})) as { error?: string };
+  if (res.status === 401) return { ok: false, setup: true, error: 'The bridge refused the token: paste it again (redline-bridge.py token).' };
+  if (!res.ok) return { ok: false, error: data.error ?? `The bridge answered HTTP ${res.status}` };
+  return { ok: true, data: data as T };
+}
+
 const openHelp = (section?: string) => chrome.tabs.create({ url: chrome.runtime.getURL(`help.html${section ? '#' + section : ''}`) });
 
 // First install: show how it works.
@@ -97,6 +127,11 @@ chrome.runtime.onMessage.addListener((msg: BgMessage, sender, sendResponse) => {
         .catch((e: unknown) => sendResponse({ ok: false, error: String(e) }));
       return true;
     }
+    case 'bridge':
+      (msg.op === 'targets' ? bridge(`/targets?url=${encodeURIComponent(msg.url)}`) : bridge('/send', { method: 'POST', body: msg.body }))
+        .then(sendResponse)
+        .catch((e: unknown) => sendResponse({ ok: false, error: String(e) }));
+      return true;
     case 'state':
       if (tabId !== undefined) {
         chrome.action.setBadgeBackgroundColor({ tabId, color: '#c81e2d' }).catch(() => {});

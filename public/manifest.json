@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Redline",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Review any web page like a Word document and export the review for your coding agent.",
   "action": {
     "default_title": "Redline: toggle review mode (Alt+Shift+R)",
@@ -12,6 +12,7 @@
   "options_ui": { "page": "help.html", "open_in_tab": true },
   "background": { "service_worker": "background.js", "type": "module" },
   "permissions": ["activeTab", "scripting", "storage", "downloads", "clipboardWrite"],
+  "optional_host_permissions": ["http://127.0.0.1/*"],
   "commands": {
     "_execute_action": {
       "suggested_key": { "default": "Alt+Shift+R" },

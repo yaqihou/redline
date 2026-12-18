@@ -6,7 +6,37 @@ export type BgMessage =
   /** Resize the viewport: `width` = desired innerWidth; `frame` = outer − inner size measured by the page. */
   | { type: 'viewport'; width: number; height: number; frame: [number, number] }
   | { type: 'viewport-restore' }
-  | { type: 'help'; section?: string };
+  | { type: 'help'; section?: string }
+  /** Send to agent (design §14): the background talks to the local bridge (content scripts can't reach 127.0.0.1). */
+  | { type: 'bridge'; op: 'targets'; url: string }
+  | { type: 'bridge'; op: 'send'; body: BridgeSendBody };
+
+export interface BridgeSendBody {
+  target: string;
+  prompt: string;
+  url: string;
+  title: string;
+  /** The JSON export, kept with the job for reference. */
+  review?: unknown;
+  /** Pane targets: press Enter after pasting (default true). */
+  submit?: boolean;
+}
+
+export interface BridgeTarget {
+  id: string;
+  kind: 'pane' | 'msg' | 'launch';
+  group: string;
+  label: string;
+  detail?: string;
+  disabled?: string;
+  in_project?: boolean;
+}
+
+export interface BridgeTargets { project: { dir?: string } | null; suggested: string; targets: BridgeTarget[] }
+export interface BridgeJob { id: string; state: string; where?: string; error?: string }
+
+/** `setup`: the bridge isn't connected yet (no token / permission, or the token was refused). */
+export type BridgeResult<T> = { ok: true; data: T } | { ok: false; error: string; setup?: boolean };
 
 export interface DownloadResult { ok: boolean; id?: number; error?: string }
 export interface ViewportResult { ok: boolean; error?: string; popup?: boolean }

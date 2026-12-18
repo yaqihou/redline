@@ -1,6 +1,6 @@
 {
   "name": "redline",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "Review any web page like a document, then hand the review to your coding agent.",

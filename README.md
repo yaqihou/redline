@@ -20,8 +20,13 @@ and context, to paste into Claude Code, Cursor, Codex or any other coding agent.
   they were made. The page is restored exactly when you leave.
 - **Export for agents.** Copy or download Markdown (or JSON), written so an agent can find each spot
   in the sources. "Copy only new or changed" makes a second review round easy.
-- **Private by design.** No server, no network requests, no host permissions: it runs only on the tab
-  where you start it. See [PRIVACY.md](PRIVACY.md).
+- **Send it straight to your agent** (optional). With the small [Redline bridge](bridge/README.md) running
+  on your computer, **Send** hands the review, plus instructions you type for this send, to an agent
+  running in tmux (Claude Code, Codex, …), a session of a messaging tool you configure, or a new agent
+  for the site's project.
+- **Private by design.** No server, no network requests (except to your own bridge on `127.0.0.1`, if you
+  set one up), no host permissions on install: it runs only on the tab where you start it.
+  See [PRIVACY.md](PRIVACY.md).
 
 | Clean preview | The review list |
 |---|---|
@@ -65,7 +70,8 @@ enable **Allow access to file URLs** in Redline's details.
 2. **Edit** (`W`, the default): click into text and edit. `Ctrl+Z` undoes, `Ctrl+Alt+M` comments on a selection.
 3. **Element** (`E`): click an element to comment on it; `Shift+click` groups; hover an edge to insert between.
 4. **Relate** (`A`): pick something, then where it relates to.
-5. **Copy** (`Shift+C`) and paste into your agent.
+5. **Copy** (`Shift+C`) and paste into your agent, or **Send** (`Shift+S`) it there with instructions
+   (needs the [bridge](bridge/README.md)).
 
 Press `?` in review mode for all shortcuts, or open **⋯ → Help & guide** for the full guide.
 
@@ -78,6 +84,7 @@ Press `?` in review mode for all shortcuts, or open **⋯ → Help & guide** for
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Edit: undo / redo |
 | `P` / `L` / `M` / `O` / `V` | Page note / list / preview / open long texts / viewport sizes |
 | `Shift+C` / `Shift+N` | Copy the review / copy only new or changed items |
+| `Shift+S` | Send to your coding agent, with instructions |
 | `Esc`, right-click | Cancel the current step (right-click only while something is open) |
 
 ## Limits
@@ -104,10 +111,12 @@ design (anchoring, rendering, the edit model) and [`docs/research.md`](docs/rese
 
 ```
 public/                 manifest, icons, help page (copied to dist/)
-src/background.ts       service worker: inject on click, downloads, help page
+src/background.ts       service worker: inject on click, downloads, help page, requests to the bridge
 src/content/            content script: controller (modes, tools, items), editor (Edit tool),
-                        preview (in-page markup), renderer (highlights, badges), drawer, popover
+                        preview (in-page markup), renderer (highlights, badges), drawer, popover,
+                        send (the Send to agent panel)
 src/core/               pure logic, unit-tested: selectors, text index and quotes, edit model, export
+bridge/                 optional local bridge (Python, no dependencies): Send to agent → tmux / messenger / new agent
 test/unit, test/e2e, test/fixtures
 ```
 

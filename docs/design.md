@@ -479,3 +479,22 @@ Mapping inside inserted text now goes through `Preview.insertionPoint / insertio
 
 Not yet:
 - Showing the IME composition text in place (it appears on commit, as expected).
+
+## 14. Send to agent (2026-12-17)
+
+Copy and paste was the last manual step between a review and the agent. **Send** (`Shift+S`, toolbar)
+hands the review to a coding agent on the same computer, through a small local bridge that ships in
+this repository (`bridge/redline-bridge.py`). It follows a familiar local-helper pattern (the browser posts
+to 127.0.0.1 with a token, the helper's config decides what runs). It ships with Redline so users
+get it with the extension, and its targets are chosen per site (any project, not one fixed folder).
+
+| Decision | Why |
+|---|---|
+| **A local HTTP bridge, not native messaging** | Native messaging needs a host manifest per browser and extension id; a localhost server with a token needs nothing installed, works from a terminal too, and can be socket-activated by systemd (`install-service`). |
+| **Requests from the service worker, optional host permission** | Content scripts can't reach 127.0.0.1 (CORS, local network access). The service worker can, with `http://127.0.0.1/*`, which is *optional*: asked for on the help page's **Connect** (permissions can only be requested from an extension page, on a click), so installing Redline still needs no host permissions. The bridge also answers CORS for `chrome-extension://` origins. |
+| **The browser names a target; the bridge owns the commands** | `pane:%3`, `msg:<messenger>:<id>`, `launch:<name>`. Commands come from the bridge and its config. The prompt is data: a tmux paste buffer or one argv entry, never a shell string. Requests with a web `Origin` are refused, every call but `/health` needs the token. |
+| **Targets: running agent, messenger, new agent** | Most of the time an agent is already working on the site's code in tmux: paste there (bracketed paste, so newlines don't submit; then Enter, optional). *Messengers* are configured CLIs that list agent sessions as JSON and message one (generic, so any such tool fits). Launchers start a new agent in the site's project folder (tmux window or headless). |
+| **Site → project folder in the bridge's config** | `projects: [{match, dir}]` (glob on the URL). It gives launchers their folder and marks panes working inside it (★, preselected). The extension remembers the last target per site. |
+| **Instructions per send** | The panel has an instructions field (with recent ones and a few phrases as chips). It goes before the review ("Make a plan first", "Only answer the questions"), or alone ("Instructions only") as a new request about the page. Composed in `core/send.ts` (pure, tested). |
+| **Same scope and bookkeeping as Copy** | All items or only new / changed; a successful send marks items exported, so "new only" works across Copy and Send. |
+| **Paste the whole prompt, keep a copy** | Pasting a file path would make the agent ask to read outside its project. The full prompt (and the JSON export) is also written to the job folder, outside any repository. |

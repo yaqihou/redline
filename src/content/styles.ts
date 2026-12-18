@@ -196,6 +196,20 @@ textarea { font: inherit; color: #1f2328; }
 .dfoot .links button { font-size: 11.5px; color: #6b7280; padding: 0; }
 .dfoot .links button:hover { color: #1f2328; text-decoration: underline; }
 .popover.wide { width: 348px; }
+.sendp { width: 360px; }
+.sendp .modes { margin: 0; }
+.sendp .trow { display: flex; gap: 4px; align-items: center; }
+.sendp select { flex: 1; min-width: 0; font: inherit; color: #1f2328; padding: 6px 8px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; outline: none; }
+.sendp select:focus { border-color: #9ca3af; }
+.sendp .icon-btn { padding: 4px 8px; font-size: 15px; line-height: 1; }
+.sendp .tdetail { font-size: 11.5px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.sendp .check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #4b5563; margin: 6px 0 0; }
+.sendp .check input { margin: 0; }
+.sendp .status { font-size: 12px; margin-top: 8px; min-height: 0; }
+.sendp .status:empty { display: none; }
+.sendp .err { color: #c21b2b; }
+.sendp .linkish { color: #2f6feb; text-decoration: underline; margin-left: 6px; padding: 0; }
+
 .popover.wide .mode { flex: 1 1 auto; padding: 4px 6px; }
 
 /* Toasts, hints, group bar, cheat sheet */
