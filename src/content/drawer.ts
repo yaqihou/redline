@@ -7,6 +7,7 @@ import type { Item, Session } from '../core/types';
 import { isNew, isPoint } from '../core/types';
 import { h } from './dom';
 import { icon } from './icons';
+import type { ThreadRow } from './threads';
 
 export interface DrawerHandlers {
   onJump(id: string): void;
@@ -16,6 +17,7 @@ export interface DrawerHandlers {
   onExport(format: 'md' | 'json', dest: 'copy' | 'download', onlyNew?: boolean): void;
   onClear(): void;
   onClose(): void;
+  onThread(id: string): void;
 }
 
 export interface DrawerView {
@@ -23,6 +25,8 @@ export interface DrawerView {
   items: Item[];             // already in display order
   currentUrl: string;
   orphaned: Set<string>;
+  /** Review threads of this page (docs/review-threads.md), when it has any. */
+  threads?: { doc: string; rows: ThreadRow[]; error?: string } | null;
 }
 
 function clip(s: string, n = 140) { return s.length > n ? s.slice(0, n - 1) + '…' : s; }
@@ -102,7 +106,7 @@ export class Drawer {
     }
     // Only rebuild when something visible changed: pages that mutate constantly
     // trigger frequent refreshes, and rebuilding rows under the pointer eats clicks.
-    const sig = JSON.stringify([v.currentUrl, v.session.exportedAt, [...v.orphaned], v.items.map((i) => [i.id, i.n, i.intent, i.comment, i.commentOn, i.newText, i.page.url, i.relation, i.tags, i.exportedAt, i.updatedAt])]);
+    const sig = JSON.stringify([v.threads, v.currentUrl, v.session.exportedAt, [...v.orphaned], v.items.map((i) => [i.id, i.n, i.intent, i.comment, i.commentOn, i.newText, i.page.url, i.relation, i.tags, i.exportedAt, i.updatedAt])]);
     if (sig === this.lastSig) return;
     this.lastSig = sig;
     const n = v.items.length;
@@ -116,6 +120,7 @@ export class Drawer {
       h('button', { class: 'tb', title: 'Collapse list', onclick: () => this.hd.onClose() }, icon('collapse')),
     ].filter((x): x is HTMLElement => !!x));
     const children: Node[] = [];
+    if (v.threads) children.push(this.threadsSection(v.threads));
     if (!n) children.push(h('div', { class: 'empty', text: 'Nothing yet. Select text to comment or suggest an edit, or switch to Element to comment on any part of the page.' }));
     for (const g of groupByPage(v.items)) {
       const here = g.url === v.currentUrl;
@@ -146,6 +151,31 @@ export class Drawer {
       }
     }
     this.list.replaceChildren(...children);
+  }
+
+  private threadsSection(t: NonNullable<DrawerView['threads']>): HTMLElement {
+    const open = t.rows.filter((r) => r.status === 'open').length;
+    const yours = t.rows.filter((r) => r.waiting === 'human').length;
+    const sec = h('div', { class: 'threads-sec' },
+      h('div', { class: 'pagehead' }, h('span', { text: `Review threads · ${open} open${yours ? ` · ${yours} waiting on you` : ''}` })),
+      t.error ? h('div', { class: 'terr', text: t.error }) : null,
+      t.rows.length ? null : h('div', { class: 'muted', text: 'No threads yet. Comment on a passage and choose Thread to start one.' }));
+    for (const r of t.rows) {
+      const cls = r.status !== 'open' ? 'resolved' : r.waiting === 'human' ? 'yours' : '';
+      const row = h('div', { class: `item thread ${cls}`, title: r.id ? 'Open the thread' : 'Goes to the agent with your next Copy or Send' },
+        h('div', { class: `n thread ${cls}`, text: r.id ? `T${r.n}` : '+' }),
+        h('div', { class: 'main' },
+          h('div', { class: 'kind', text: !r.id ? 'New thread · not recorded yet' : r.status !== 'open' ? 'Resolved' : r.waiting === 'human' ? 'Waiting on you' : 'Waiting on the agent' }),
+          h('div', { class: 'what', text: r.quote ? quoted(clip(r.quote, 120), 120) : 'About the page as a whole' }),
+          r.last ? h('div', { class: 'note', text: clip(r.last, 160) }) : null,
+          r.pending && r.id ? h('div', { class: 'flag', text: `${r.pending} not recorded yet: goes out with your next Copy or Send` }) : null,
+          !r.found && r.status === 'open' ? h('div', { class: 'flag', text: '⚠ Not found on this page' }) : null,
+        ),
+      );
+      if (r.id) { row.dataset.thread = r.id; row.addEventListener('click', () => this.hd.onThread(r.id)); }
+      sec.append(row);
+    }
+    return sec;
   }
 
   rowRect(id: string): DOMRect | null {

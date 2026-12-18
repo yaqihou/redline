@@ -99,6 +99,21 @@
   <figure><img src="help/list.png" alt="The review list next to the page"></figure>
 </section>
 
+<section id="threads">
+  <h2>Review threads</h2>
+  <p>Some local dev sites keep <b>review threads</b>: comments anchored to a passage, answered as a conversation between you and your coding agents, and stored with the site's sources. Redline shows them when the page offers them (any site can: see the <a href="https://github.com/yaqihou/redline/blob/main/docs/review-threads.md">review threads standard</a>).</p>
+  <ul>
+    <li>A teal <b>T3</b> badge marks each open thread (orange: waiting on you). Click it to read the thread, <b>Reply</b> (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>), <b>Resolve</b> or <b>Reopen</b>.</li>
+    <li>Select text and comment: choose <b>Thread</b> to start one (the agent answers in it) or <b>Review note</b> to keep it in this review.</li>
+    <li>The list (<kbd>L</kbd>) shows the page's threads above your items, those waiting on you first.</li>
+    <li>Starting, resolving or reopening a thread changes the site's source, so the page usually reloads: Redline comes back with your review and the thread open (if it may run on the page by itself; otherwise its icon shows ↻ and one click continues).</li>
+    <li>While you have an unsent reply or comment, Redline asks the site's live reload to wait (the site must support it), so an agent's change doesn't throw your text away.</li>
+    <li>Copy and Send tell the agent how many threads wait on it, and how to read them. If the site shows threads read-only, your replies are kept with the review and go to the agent with the next Copy or Send.</li>
+  </ul>
+  <figure><img src="help/threads.png" alt="A thread open next to its highlighted passage, with the T1 badge, the agent's question and a reply being typed"></figure>
+  <p class="note">Redline reads and writes threads only through the address the page names, only on the page's own origin, and only on your own computer (<code>127.0.0.1</code>, <code>localhost</code>).</p>
+</section>
+
 <section id="agent">
   <h2>Send to your coding agent</h2>
   <p><b>Send</b> (<kbd>Shift</kbd>+<kbd>S</kbd>) hands the review straight to a coding agent on this computer, with instructions you type for this send ("make a plan first", "only answer the questions") or a new request on its own. No copy and paste.</p>
@@ -140,7 +155,7 @@
 
 <section id="privacy">
   <h2>Privacy</h2>
-  <p>Redline has no server and makes no network requests, except to your own Redline bridge on <code>127.0.0.1</code> if you set one up (Send to agent). It runs only on the tab where you start it (the <code>activeTab</code> permission), and only until you leave review mode. Your current review for each site is kept in the browser's local extension storage so it can be restored; Clear in the list removes it. Copy uses your clipboard, Download your downloads folder, Send your local bridge.</p>
+  <p>Redline has no server and makes no network requests, except to your own Redline bridge on <code>127.0.0.1</code> if you set one up (Send to agent), and to the review threads address a local dev page names on its own origin (<code>127.0.0.1</code> / <code>localhost</code> only). It runs only on the tab where you start it (the <code>activeTab</code> permission), and only until you leave review mode. Your current review for each site is kept in the browser's local extension storage so it can be restored; Clear in the list removes it. Copy uses your clipboard, Download your downloads folder, Send your local bridge.</p>
 </section>
 
 <section id="limits">

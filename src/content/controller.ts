@@ -5,7 +5,7 @@
 import { humanTarget, quoted } from '../core/describe';
 import { exportFilename, itemTitle, orderItems, toJSON, toMarkdown } from '../core/export';
 import type { LiveGap } from '../core/gap';
-import type { FormatKey, Intent, Item, Relation, Session, Tags, Target } from '../core/types';
+import type { FormatKey, Intent, Item, Relation, Session, Tags, Target, TextQuote } from '../core/types';
 import { isNew, isPoint, RELATION_LABEL } from '../core/types';
 import {
   anchorTarget, currentEnv, currentPage, elementTarget, groupTarget, invalidateTextIndex, liveGapTarget, liveName, rangeFor,
@@ -25,6 +25,8 @@ import { anchorRect, box, Renderer, type Draft } from './renderer';
 import { Editor, type InsSel, type SegChange } from './editor';
 import { clearSlot, loadPrefs, loadPrev, loadSlot, savePrefs, saveSlot, type Prefs } from './store';
 import { UI_CSS } from './styles';
+import { ThreadsView } from './threads';
+import type { PendingThreadAction } from '../core/threads';
 
 type Tool = 'edit' | 'element' | 'text' | 'relate' | null;
 
@@ -104,6 +106,9 @@ function pagePathOf(url: string) { try { const u = new URL(url); return u.pathna
 
 interface RelateSource { target: Target; anchor: Anchor }
 
+/** Set by the service worker when it re-injects Redline after the site reloaded the page under a thread write. */
+export interface Resume { session: string; thread?: string }
+
 export class Controller {
   on = false;
   private tool: Tool = 'edit';
@@ -129,6 +134,10 @@ export class Controller {
   private popover!: Popover;
   private sendPanel!: SendPanel;
   private drawer!: Drawer;
+  /** Review threads of the page (docs/review-threads.md), when it offers them. */
+  private threads: ThreadsView | null = null;
+  /** The comment popover on a page with threads: a review note or a thread (last used). */
+  private commentAs: 'item' | 'thread' = 'thread';
   private actionbar: HTMLElement | null = null;
   private menu: HTMLElement | null = null;
   private cheat: HTMLElement | null = null;
@@ -164,7 +173,7 @@ export class Controller {
 
   private aliveTimer = 0;
 
-  activate() {
+  activate(resume?: Resume) {
     if (this.on) return;
     this.on = true;
     document.querySelectorAll('redline-notice').forEach((n) => n.remove()); // left by an earlier, orphaned copy
@@ -182,8 +191,41 @@ export class Controller {
     this.observer.observe(document.body, { childList: true, subtree: true, characterData: true });
     this.setTool(this.tool === 'text' && !this.prefs.legacyText ? 'edit' : this.tool ?? 'edit');
     void loadPrefs().then((p) => { this.prefs = p; this.applyPrefs(); });
+    this.threads = new ThreadsView({
+      root: this.root,
+      changed: () => this.refresh(),
+      pending: () => this.session.threadActions ?? [],
+      addPending: (a) => this.addThreadAction(a),
+      beforeReload: (thread) => { this.flushSave(); void sendToBackground({ type: 'resume', session: this.session.id, thread }).catch(() => {}); },
+      noReload: () => void sendToBackground({ type: 'resume', cancel: true }).catch(() => {}),
+      toast: (m, a, ms) => this.toast(m, a, ms),
+      drawerOpen: () => this.drawer.isOpen,
+      busyChanged: () => this.updateBusy(),
+    });
+    const threadsReady = this.threads.start();
     this.refresh();
-    void this.offerRestore();
+    if (resume) void this.resume(resume, threadsReady);
+    else void this.offerRestore();
+  }
+
+  /**
+   * docs/review-threads.md §6.2: while the person has unsent text in a thread card or the comment
+   * popover on a page with threads, `data-review-busy` on <html> asks the site's live reload to wait.
+   */
+  private updateBusy() {
+    const busy = this.on && !!this.threads?.active && (this.threads.isDirty() || (this.popover.isOpen && this.popover.isDirty()));
+    const html = document.documentElement;
+    if (busy && !html.hasAttribute('data-review-busy')) html.setAttribute('data-review-busy', '');
+    else if (!busy && html.hasAttribute('data-review-busy')) html.removeAttribute('data-review-busy');
+  }
+
+  /** Back after the site reloaded the page for a thread write: the same review, the same thread open. */
+  private async resume(r: Resume, threadsReady: Promise<void>) {
+    const slot = await loadSlot(ORIGIN);
+    if (this.on && slot && slot.id === r.session) this.restore(slot, true);
+    else void this.offerRestore();
+    await threadsReady;
+    if (this.on && r.thread) this.threads?.open(r.thread);
   }
 
   deactivate() {
@@ -198,6 +240,9 @@ export class Controller {
     clearTimeout(this.reanchorTimer);
     this.reanchorTimer = 0;
     this.renderer.destroy();
+    this.threads?.destroy();
+    this.threads = null;
+    this.updateBusy();
     clearPageStyles();
     this.popover.close(false);
     this.hideActionbar();
@@ -248,7 +293,8 @@ export class Controller {
     this.status = h('div', { class: 'status rl', style: 'display:none' });
     this.toolbar = this.buildToolbar();
     this.root.append(h('div', { class: 'frame' }), this.layer, this.hoverBox, this.hoverGapEl, this.hoverLabel, this.toolbar, this.status, this.toasts);
-    this.popover = new Popover(this.root);
+    this.popover = new Popover(this.root, () => this.updateBusy());
+    this.root.addEventListener('input', () => this.updateBusy());
     this.sendPanel = new SendPanel({
       root: this.root,
       origin: () => this.session.origin,
@@ -266,6 +312,7 @@ export class Controller {
       onExport: (f, d, onlyNew) => void this.exportAs(f, d, onlyNew),
       onClear: () => this.clearAll(),
       onClose: () => this.toggleDrawer(false),
+      onThread: (id) => { this.popover.cancel(); this.threads?.open(id); },
     });
     this.editor = new Editor({
       root: this.root,
@@ -473,6 +520,7 @@ export class Controller {
 
   private onScroll = () => {
     this.renderer.schedule();
+    this.threads?.schedule();
     if (this.popover.isOpen && this.editingAnchor) this.popover.position(this.editingAnchor());
     if (this.actionbar && this.pending) this.positionActionbar(this.pending.range);
     this.positionGroupbar();
@@ -663,6 +711,7 @@ export class Controller {
     if (this.menu) return this.closeMenu();
     if (this.popover.isOpen) return this.popover.cancel();
     if (this.sendPanel.isOpen) return this.sendPanel.close();
+    if (this.threads?.isOpen) return this.threads.close();
     if (this.actionbar) { this.hideActionbar(); window.getSelection()?.removeAllRanges(); if (this.editor.active) this.editor.clear(); return; }
     if (this.editor.active) return this.editor.clear();
     if (this.relateSrc) return this.cancelRelate(true);
@@ -1232,6 +1281,25 @@ export class Controller {
         fields: [{ key: 'newText', label: 'Replace with', value: target.quote.exact, selectAll: true }, { key: 'comment', label: 'Note (optional)' }],
         onSave: (v, ctx) => { done(); this.addItem('replace', target, anchor, { newText: v.newText, comment: v.comment.trim() || undefined, tags: ctx.tags }); },
       });
+    } else if (this.threads?.active && this.threads.doc && target.quote.exact.length >= 3) {
+      // A page with review threads (docs/review-threads.md §6.2): a thread, or a note in this review.
+      const field: Field = { key: 'comment', label: 'Comment', placeholder: 'Question or request about this text…', required: true };
+      this.popover.open({
+        ...spec,
+        title: this.commentAs === 'thread' ? 'Start a thread' : 'Comment on text',
+        modes: [
+          { key: 'thread', label: 'Thread', title: 'Start a thread', saveLabel: 'Start thread', fields: [{ ...field, placeholder: 'A question or comment the agent answers in the thread…' }] },
+          { key: 'item', label: 'Review note', title: 'Comment on text', fields: [field] },
+        ],
+        mode: this.commentAs,
+        snippets: SNIPPETS.general,
+        onSave: (v, ctx) => {
+          done();
+          this.commentAs = ctx.mode === 'item' ? 'item' : 'thread';
+          if (ctx.mode === 'item') { this.addItem('comment', target, anchor, { comment: v.comment.trim(), tags: ctx.tags }); return; }
+          void this.startThread(target.quote, v.comment.trim(), ctx.tags, () => this.addItem('comment', target, anchor, { comment: v.comment.trim(), tags: ctx.tags }));
+        },
+      });
     } else {
       this.popover.open({
         ...spec,
@@ -1241,6 +1309,20 @@ export class Controller {
         onSave: (v, ctx) => { done(); this.addItem('comment', target, anchor, { comment: v.comment.trim(), tags: ctx.tags }); },
       });
     }
+  }
+
+  /** Post a new thread; if the site refuses, say why and offer to keep it as a review note instead. */
+  private async startThread(quote: TextQuote, text: string, tags: Tags, keepAsItem: () => void) {
+    const t = [tags.question && 'question', tags.priority].filter((x): x is string => !!x);
+    const err = await this.threads!.add(quote, text, t.length ? t : undefined);
+    if (err) this.toast(err, [['Keep as a review note', keepAsItem]], 15000);
+  }
+
+  private addThreadAction(a: PendingThreadAction) {
+    (this.session.threadActions ??= []).push(a);
+    this.restoreToast?.remove();
+    this.restoreToast = null;
+    this.touch(false);
   }
 
   /** A point in the text: insert text there, or comment on the spot (new paragraph here, …). */
@@ -1506,6 +1588,7 @@ export class Controller {
 
   private clearAll() {
     this.session.items = [];
+    this.session.threadActions = undefined;
     this.session.generalNote = '';
     this.session.exportedAt = undefined;
     this.anchors.clear();
@@ -1651,7 +1734,7 @@ export class Controller {
     if (kept) this.toast(`The review you had open (${kept} item${kept === 1 ? '' : 's'}) is kept: ⋯ → Restore a previous review swaps back.`, [], 6000);
   }
 
-  private restore(slot: Session) {
+  private restore(slot: Session, quiet = false) {
     this.restoreToast = null;
     invalidateTextIndex();
     this.session = slot;
@@ -1662,6 +1745,7 @@ export class Controller {
     const missing = this.orphaned().size;
     const other = slot.items.filter((i) => i.page.url !== currentPage().url).length;
     const notes = [missing && `${missing} not found on this page`, other && `${other} on other pages`].filter(Boolean).join(', ');
+    if (quiet) return;
     this.toast(`Restored ${slot.items.length} item${slot.items.length === 1 ? '' : 's'}${notes ? ` (${notes})` : ''}`);
     if (missing || other) this.toggleDrawer(true);
   }
@@ -1682,13 +1766,16 @@ export class Controller {
     // the reviewer keep editing a review that is no longer saved.
     if (!extensionAlive()) { if (this.on) this.extensionGone(); return; }
     // Only a session with items replaces the slot (design §8).
-    if (this.session.items.length) void saveSlot(this.session);
+    if (this.session.items.length || this.session.threadActions?.length) void saveSlot(this.session);
   }
 
   private refresh() {
     const items = orderItems(this.session.items, this.documentOrder());
     this.renderer.update(this.session.items, this.anchors, this.refs);
-    this.drawer.render({ session: this.session, items, currentUrl: currentPage().url, orphaned: this.orphaned() });
+    const th = this.threads;
+    if (th?.active) th.relocate();
+    const threads = th?.active && (th.doc || th.error) ? { doc: th.doc?.doc ?? '', rows: th.rows(), error: th.error || undefined } : null;
+    this.drawer.render({ session: this.session, items, currentUrl: currentPage().url, orphaned: this.orphaned(), threads });
     const count = this.toolbar.querySelector('.count');
     if (count) count.textContent = String(this.session.items.length);
     if (this.editor?.active) this.editor.render();
@@ -1700,8 +1787,9 @@ export class Controller {
   private async exportAs(format: 'md' | 'json', dest: 'copy' | 'download', onlyNew = false) {
     const nowDate = new Date();
     const only = onlyNew ? new Set(this.session.items.filter(isNew).map((i) => i.id)) : undefined;
-    if (only && !only.size) { this.toast('Nothing new since the last export'); return; }
-    const opts = { now: nowDate.toISOString(), order: this.documentOrder(), orphaned: this.orphaned(), only };
+    const newActions = (this.session.threadActions ?? []).filter((a) => !a.exportedAt).length;
+    if (only && !only.size && !newActions) { this.toast('Nothing new since the last export'); return; }
+    const opts = { now: nowDate.toISOString(), order: this.documentOrder(), orphaned: this.orphaned(), only, threads: this.threadSummaries() };
     const text = format === 'md' ? toMarkdown(this.session, opts) : toJSON(this.session, opts);
     const n = only ? only.size : this.session.items.length;
     const what = `${format === 'md' ? 'Markdown' : 'JSON'} · ${n}${only ? ' new' : ''} item${n === 1 ? '' : 's'}`;
@@ -1719,8 +1807,14 @@ export class Controller {
       // Export never clears the session; it only records when it happened (design §5.7).
       this.session.exportedAt = opts.now;
       for (const it of this.session.items) if (!only || only.has(it.id)) it.exportedAt = opts.now;
+      for (const a of this.session.threadActions ?? []) a.exportedAt ??= opts.now;
       this.touch();
     }
+  }
+
+  private threadSummaries() {
+    const s = this.threads?.summary();
+    return s ? [s] : undefined;
   }
 
   // ---------------------------------------------------------------- send to agent (design §14)
@@ -1735,8 +1829,9 @@ export class Controller {
   private async sendToAgent(req: SendRequest): Promise<string | null> {
     const page = currentPage();
     const only = req.scope === 'new' ? new Set(this.session.items.filter(isNew).map((i) => i.id)) : undefined;
-    const withReview = req.scope !== 'none' && (only ? only.size > 0 : this.session.items.length > 0);
-    const opts = { now: new Date().toISOString(), order: this.documentOrder(), orphaned: this.orphaned(), only };
+    const actions = (this.session.threadActions ?? []).filter((a) => !only || !a.exportedAt).length;
+    const withReview = req.scope !== 'none' && ((only ? only.size : this.session.items.length) > 0 || actions > 0);
+    const opts = { now: new Date().toISOString(), order: this.documentOrder(), orphaned: this.orphaned(), only, threads: this.threadSummaries() };
     const prompt = composePrompt({ instructions: req.instructions, review: withReview ? toMarkdown(this.session, opts) : '', url: page.url, title: page.title });
     if (!prompt) return 'Nothing to send.';
     const res = await sendToBackground<BridgeResult<BridgeJob>>({
@@ -1748,6 +1843,7 @@ export class Controller {
       // Like Copy: the items are now "sent", so "new only" starts from here next time.
       this.session.exportedAt = opts.now;
       for (const it of this.session.items) if (!only || only.has(it.id)) it.exportedAt = opts.now;
+      for (const a of this.session.threadActions ?? []) a.exportedAt ??= opts.now;
       this.touch();
     }
     this.toast(`Sent to ${res.data.where ?? req.target.label}`, [], 5000);

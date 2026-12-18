@@ -1,6 +1,6 @@
 # Design — Redline
 
-_Status: v0.3 · 2026-12-09. Decisions and open questions are in §11. v0.1 and v0.2a are implemented; implementation notes are in §12 and §13._
+_Status: v0.3 · 2026-12-09 (§14 send to agent, §15 review threads: 2026-12-17). Decisions and open questions are in §11. v0.1 and v0.2a are implemented; implementation notes are in §12 and §13._
 
 > **Principle:** Redline is a **review** tool, not an annotation tool. Every item must ask for something: a change, a fix or an answer. Marking text up without asking for anything is out of scope.
 _Prior art: `docs/research.md`._
@@ -498,3 +498,26 @@ get it with the extension, and its targets are chosen per site (any project, not
 | **Instructions per send** | The panel has an instructions field (with recent ones and a few phrases as chips). It goes before the review ("Make a plan first", "Only answer the questions"), or alone ("Instructions only") as a new request about the page. Composed in `core/send.ts` (pure, tested). |
 | **Same scope and bookkeeping as Copy** | All items or only new / changed; a successful send marks items exported, so "new only" works across Copy and Send. |
 | **Paste the whole prompt, keep a copy** | Pasting a file path would make the agent ask to read outside its project. The full prompt (and the JSON export) is also written to the job folder, outside any repository. |
+
+## 15. Review threads (2026-12-17)
+
+Review items are one-shot requests. **Review threads** are the other half of the loop: the agent asks
+back, the person answers, and the conversation is kept with the site. Redline defines the standard
+([review-threads.md](review-threads.md), `review-threads/1`) and takes part in it; any site that
+follows it gets threads Redline can show, with no site-specific code on either side.
+
+| Decision | Why |
+|---|---|
+| **Two models on one surface** | Items live in the extension until exported; threads live with the site's sources. They share the page (own teal highlight and **T** badges) and the list (a Threads section above the items), not a data model (standard §6.1). |
+| **The site's own endpoint, same origin, loopback only** | The page names it (`<link rel="review-threads">`). A content script may fetch its own page's origin, so no permission, token or bridge is needed; restricting it to `127.0.0.1` / `localhost` and the page's origin keeps the privacy promise narrow. Writes carry the page origin, which the site checks (standard §4.4). |
+| **Milestones, then the quote** | Empty `data-review-thread-start/-end` elements give the exact range across inline elements; `quote` + `prefix` / `suffix` re-find it otherwise (`findQuote`, as for items). `data-review-ui` subtrees (a site's badge) are left out of the text index, so they never end up in a quote. |
+| **Comment → Thread or Review note** | On a page with threads, the text comment popover has both modes; the last one used is the default. A refused thread (the site can't anchor the passage) shows the site's reason and offers to keep it as a review note. |
+| **Reloads** | `add` / `resolve` / `reopen` change the source and the site reloads the page. Before the write, Redline saves the review and asks the service worker to resume it; on the next load the worker re-injects the content script with the session id and thread (`window.__redlineResume`), which restores that review quietly and opens the thread. Without permission to run on the page unasked, the icon shows ↻ and one click resumes. |
+| **Busy hold** | While a thread card or the comment popover holds unsent text, `data-review-busy` on `<html>` asks the site's live reload to wait (standard §6.2). An attribute, not an event: it crosses the isolated world and a late-starting reload script can read it. Updated on every input in our shadow root, and when the popover or card closes or sends. |
+| **Take-over events** | `review-threads:host` / `release` on `document`, and `review-threads:query` for a site UI that starts later. Plain-string details: object details don't cross worlds. |
+| **Read-only sites** | Replies, resolves and new threads become pending actions on the session (`threadActions`), shown in the card and exported for the agent to apply. |
+| **Export** | A short "Review threads" section (counts, the site's `agent.list` command) and any pending actions; thread contents stay with the site. JSON gains `threads`. |
+
+Polling: the endpoint is read again on focus, after each write, and every 5 s while a thread card or
+the list is open (`If-None-Match` / `304`). `scripts/threads-fixture.mjs` is a stand-in site for the
+e2e tests (`/threads.html`, read-only `/threads-ro.html`).

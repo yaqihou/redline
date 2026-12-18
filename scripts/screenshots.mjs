@@ -75,6 +75,17 @@ try {
   const ctrl = async (code) => { await page.keyboard.down('Control'); await page.keyboard.press(code); await page.keyboard.up('Control'); await sleep(300); };
   const shot = async (name) => { await sleep(400); await page.screenshot({ path: join(OUT, `${name}.png`) }); console.log(`public/help/${name}.png`); };
 
+  // Review threads, on the stand-in site (scripts/threads-fixture.mjs).
+  await page.goto(`${BASE}/threads.html`, { waitUntil: 'load' });
+  await ext.triggerAction(page);
+  await sleep(1200);
+  await page.keyboard.press('Escape'); await sleep(100);
+  const t1 = await page.evaluate(() => { const r = document.createRange(); const s = document.querySelector('[data-review-thread-end="t1"]'); r.selectNode(s); const b = r.getBoundingClientRect(); return { x: b.right + 14, y: b.top + 2 }; });
+  await page.mouse.click(t1.x, t1.y); await sleep(400);
+  await type('Clear enough, but say who asks first.');
+  await page.mouse.move(5, 5);
+  await shot('threads');
+  await ext.triggerAction(page); await sleep(300); // leave review mode (nothing to keep)
   await page.goto(`${BASE}/blog.html`, { waitUntil: 'load' });
   await page.evaluate(() => { document.querySelector('#clock')?.remove(); });
   await page.evaluate(() => window.scrollTo(0, 230));

@@ -77,7 +77,7 @@ const errors = [];
 try {
   const page = await browser.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
-  page.on('console', (m) => { if (m.type() === 'error' && !/favicon|status of 404/.test(m.text() + (m.location()?.url ?? ''))) errors.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/favicon|status of 404|\/__threads/.test(m.text() + (m.location()?.url ?? ''))) errors.push(m.text()); });
   const ctx = browser.defaultBrowserContext();
   await ctx.overridePermissions(BASE, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
   const cdp = await page.createCDPSession();
@@ -1096,6 +1096,120 @@ try {
       try { execFileSync('tmux', ['-L', 'redline-e2e', 'kill-server']); } catch { /* gone */ }
     }
   }
+  // ---- Review threads (docs/review-threads.md) on a stand-in site ----------------------
+  {
+    const TPORT = PORT + 1;
+    const tserver = await serve(TPORT, '127.0.0.1'); // 127.0.0.1: the e2e copy may run there without a click (resume)
+    const TBASE = `http://127.0.0.1:${TPORT}`;
+    await ctx.overridePermissions(TBASE, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
+    const log = () => page.evaluate(() => fetch('/__threads/log').then((r) => r.json()));
+    const hosts = () => page.evaluate(() => document.querySelectorAll('redline-review').length);
+    const siteUi = () => page.evaluate(() => document.body.dataset.siteUi);
+    try {
+      if (await hosts()) { await ext.triggerAction(page); await sleep(400); }
+      await page.goto(`${TBASE}/threads.html`, { waitUntil: 'load' });
+      await sleep(300);
+      check('threads: the stand-in site shows its own thread UI', (await siteUi()) === 'shown');
+      await ext.triggerAction(page);
+      await sleep(1200);
+      check('threads: open threads are highlighted from the milestones', (await highlights())['rl-thread']?.[0] === 'a question goes into a thread', JSON.stringify((await highlights())['rl-thread']));
+      check('threads: each gets a T badge', ((await ui('.threads-layer'))?.text ?? '').trim() === 'T1', (await ui('.threads-layer'))?.text);
+      check('threads: the site UI steps aside (review-threads:host)', (await siteUi()) === 'hidden');
+      await page.keyboard.press('Escape'); await sleep(100); // Edit tool off: single-key shortcuts
+      await page.keyboard.press('l'); await sleep(300);
+      const sec = (await ui('.threads-sec'))?.text ?? '';
+      check('threads: the list has a Threads section, resolved ones too', sec.includes('1 open') && sec.includes('Waiting on you') && sec.includes('Resolved'), sec.slice(0, 160));
+      await page.keyboard.press('l'); await sleep(200);
+
+      await clickUi('.tbadge');
+      check('threads: the badge opens the thread', ((await ui('.threadp'))?.text ?? '').includes('Is this sentence clear enough?'));
+      check('...its passage is the active highlight', (await highlights())['rl-thread-active']?.[0] === 'a question goes into a thread');
+      await page.keyboard.type('Yes, clear enough.');
+      await clickUi('.threadp [data-op="reply"]'); await sleep(400);
+      const card = (await ui('.threadp'))?.text ?? '';
+      check('threads: Reply posts to the endpoint and shows the message', card.includes('Yes, clear enough.') && card.includes('waiting on the agent'), card.slice(0, 200));
+      const l1 = (await log()).log.at(-1);
+      check('...as same-origin JSON (the page origin, from the content script)', l1?.op === 'reply' && l1.origin === TBASE, JSON.stringify(l1));
+
+      // Unsent text holds the site's live reload (data-review-busy, §6.2).
+      await page.keyboard.type('half a thought');
+      await sleep(100);
+      check('threads: unsent text sets data-review-busy on <html>', await page.evaluate(() => document.documentElement.hasAttribute('data-review-busy')));
+      await page.evaluate(() => { window.__notReloaded = true; return fetch('/__threads/bump'); });
+      await sleep(800);
+      check('...and the site holds its reload meanwhile', await page.evaluate(() => window.__notReloaded === true));
+      for (let i = 0; i < 'half a thought'.length; i++) await page.keyboard.press('Backspace');
+      await sleep(800);
+      check('...cleared text removes it, and the held reload happens', (await page.evaluate(() => window.__notReloaded)) !== true && !(await page.evaluate(() => document.documentElement.hasAttribute('data-review-busy'))));
+      await sleep(800);
+      if (!(await ui('.threadp'))) {
+        if (!(await hosts())) { await ext.triggerAction(page); await sleep(1200); }
+        await clickUi('.tbadge');
+      }
+      await clickUi('.threadp [data-op="resolve"]');
+      await sleep(2500);
+      check('threads: Resolve rebuilt the page, and Redline came back by itself', (await hosts()) === 1 && (await page.evaluate(() => !document.querySelector('[data-review-thread-start]'))));
+      check('...with the thread open, resolved', ((await ui('.threadp'))?.text ?? '').includes('resolved'), (await ui('.threadp'))?.text?.slice(0, 120));
+      check('...and the site UI, started after Redline, asked and stepped aside (review-threads:query)', (await siteUi()) === 'hidden');
+      await page.keyboard.press('Escape'); await sleep(150);
+
+      // A new thread from a selection.
+      await selectText('An agent answers in the thread');
+      await clickUi('.actionbar button');
+      check('threads: a comment offers Thread / Review note', ((await ui('.popover'))?.text ?? '').includes('Start thread') && !!(await ui('.popover .mode[data-mode="item"]')));
+      await page.keyboard.type('Who answers first?');
+      await saveShortcut();
+      await sleep(2500);
+      const l2 = (await log()).log.filter((x) => x.op === 'add').at(-1);
+      check('threads: Start thread posts the quote with its context', l2?.quote === 'An agent answers in the thread' && l2.prefix?.endsWith('it is about. ') && l2.suffix?.startsWith(', changes the text'), JSON.stringify(l2));
+      check('...and Redline comes back after the rebuild with the new thread open', (await hosts()) === 1 && ((await ui('.threadp'))?.text ?? '').includes('Thread 3'), (await ui('.threadp'))?.text?.slice(0, 80));
+      check('...highlighted from its new milestones', (await highlights())['rl-thread-active']?.[0] === 'An agent answers in the thread');
+      await page.keyboard.press('Escape'); await sleep(150);
+
+      // The site refuses a passage it can't anchor: say why, offer to keep it as a review note.
+      {
+        const a = await textCoords('once it is done'), b = await textCoords('Nothing here');
+        await page.mouse.move(a.x1, a.y1); await page.mouse.down(); await page.mouse.move(b.x2, b.y2, { steps: 8 }); await page.mouse.up(); await sleep(250);
+      }
+      await clickUi('.actionbar button');
+      await page.keyboard.type('Across two paragraphs');
+      await saveShortcut();
+      await sleep(600);
+      const toast = (await ui('.toasts'))?.text ?? '';
+      check('threads: a refused thread shows the site\'s reason', toast.includes("can't find that passage"), toast);
+      const before = Number((await ui('.count'))?.text);
+      await clickUi('.toasts button');
+      check('...and Keep as a review note makes it an item', Number((await ui('.count'))?.text) === before + 1);
+
+      await page.keyboard.press('C'); await sleep(400);
+      const md = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+      check('threads: the export points the agent at the open threads', md.includes('## Review threads') && md.includes('**fixture-post**') && md.includes('curl -s'), md.slice(0, 400));
+
+      // Read-only: replies are kept with the review and go out with the next export (§6.3).
+      await page.goto(`${TBASE}/threads-ro.html`, { waitUntil: 'load' });
+      await sleep(300);
+      await ext.triggerAction(page); await sleep(1200);
+      await clickUi('.toasts button'); await sleep(300); // Restore previous review
+      await clickUi('.tbadge');
+      await page.keyboard.type('Pending reply');
+      await clickUi('.threadp [data-op="reply"]'); await sleep(300);
+      check('threads: read-only, a reply is kept as not recorded yet', ((await ui('.threadp'))?.text ?? '').includes('not recorded yet'));
+      await page.keyboard.press('Escape'); await sleep(100);
+      await page.keyboard.press('C'); await sleep(400);
+      const md2 = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+      check('...and goes out with the export, for the agent to apply', /## Thread replies[\s\S]*fixture-post#t3 — reply: "Pending reply"/.test(md2), md2.slice(-300));
+      check('threads: nothing was posted to the read-only endpoint', !(await log()).log.some((x) => x.text === 'Pending reply'));
+
+      await ext.triggerAction(page); await sleep(300);
+      check('threads: leaving review mode gives the site its UI back (review-threads:release)', (await siteUi()) === 'shown');
+      check('...and clears the thread highlights', !(await highlights())['rl-thread']);
+    } finally {
+      tserver.close();
+      if (await hosts().catch(() => 0)) { await ext.triggerAction(page); await sleep(300); }
+      await page.goto(`${BASE}/blog.html`, { waitUntil: 'load' });
+    }
+  }
+
   // ---- A review started before restoring doesn't cost the earlier one ---------------------
   {
     const hosts = () => page.evaluate(() => document.querySelectorAll('redline-review').length);

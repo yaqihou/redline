@@ -16,7 +16,8 @@ export function setOwnership(fn: (el: Element) => boolean) { isOurs = fn; }
 
 let cached: TextIndex | null = null;
 export function textIndex(): TextIndex {
-  if (!cached) cached = buildTextIndex(document.body, (el) => isOurs(el));
+  // A site's own review UI (a thread badge's number) is not reading text (docs/review-threads.md §3.2).
+  if (!cached) cached = buildTextIndex(document.body, (el) => isOurs(el) || el.hasAttribute('data-review-ui'));
   return cached;
 }
 export function invalidateTextIndex() { cached = null; }

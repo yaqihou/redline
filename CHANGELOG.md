@@ -4,6 +4,26 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-17
+
+### Added
+- **Review threads** ([standard](docs/review-threads.md), `review-threads/1`): on a local dev page that
+  names a thread endpoint (`<link rel="review-threads">`, same origin, `127.0.0.1` / `localhost` only),
+  Redline highlights each open thread's passage with a **T** badge, shows the thread (reply, resolve,
+  reopen), and lists the page's threads in the review list, those waiting on you first. A comment on
+  selected text offers **Thread** or **Review note**. When a write makes the site reload the page,
+  Redline comes back with the review and the thread open. Copy and Send point the agent at the open
+  threads; replies to a read-only site go out with the export for the agent to apply.
+- While you have unsent text in a thread or a comment on a page with threads, Redline sets
+  `data-review-busy` on `<html>` so the site's live reload can wait for it.
+- A site's own thread UI can step aside while Redline shows the threads (`review-threads:host`,
+  `review-threads:query`, `review-threads:release` events).
+- `npm run serve:fixtures` serves a stand-in threads site at `/threads.html`.
+
+### Changed
+- Elements marked `data-review-ui` (a site's own review badges) are no longer part of the text Redline
+  quotes and anchors to.
+
 ## [0.5.1] - 2026-12-17
 
 ### Fixed
@@ -69,6 +89,7 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 - Robust anchoring: CSS selector, XPath, text quote with context, nearest heading.
 - Review list; export as Markdown or JSON, by copy or download; restore the previous review.
 
+[0.6.0]: https://github.com/yaqihou/redline/releases/tag/v0.6.0
 [0.5.1]: https://github.com/yaqihou/redline/releases/tag/v0.5.1
 [0.5.0]: https://github.com/yaqihou/redline/releases/tag/v0.5.0
 [0.4.0]: https://github.com/yaqihou/redline/releases/tag/v0.4.0

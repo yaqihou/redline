@@ -12,10 +12,60 @@
 
 import type { BgMessage, BridgeResult } from './content/messages';
 
+// ---- Coming back after a thread write reloaded the page (docs/review-threads.md §4.3) ----------
+// The content script asks for this just before a write that may make the site rebuild and reload
+// the page. When the tab has loaded again, Redline is re-injected with the same review (and the
+// thread open), if the extension may run there (the optional 127.0.0.1 permission); otherwise the
+// next click on the icon resumes it.
+interface ResumeEntry { origin: string; session: string; thread?: string; at: number }
+const resumeKey = (tabId: number) => `resume:${tabId}`;
+const RESUME_MS = 90_000;
+
+async function takeResume(tabId: number): Promise<ResumeEntry | null> {
+  const key = resumeKey(tabId);
+  const r = (await chrome.storage.session.get(key))[key] as ResumeEntry | undefined;
+  if (!r) return null;
+  if (Date.now() - r.at > RESUME_MS) { await chrome.storage.session.remove(key); return null; }
+  return r;
+}
+
+async function inject(tabId: number, resume: ResumeEntry | null) {
+  if (resume) {
+    const [{ result: origin } = { result: '' }] = await chrome.scripting.executeScript({ target: { tabId }, func: () => location.origin });
+    await chrome.storage.session.remove(resumeKey(tabId));
+    if (origin === resume.origin) {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        func: (session: string, thread: string) => { (window as unknown as { __redlineResume?: unknown }).__redlineResume = { session, thread: thread || undefined }; },
+        args: [resume.session, resume.thread ?? ''],
+      });
+    }
+  }
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
+}
+
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.status !== 'complete') return;
+  void takeResume(tabId).then(async (r) => {
+    if (!r) return;
+    try {
+      await inject(tabId, r);
+    } catch {
+      // No permission to run here without a click: the icon resumes it.
+      chrome.action.setBadgeBackgroundColor({ tabId, color: '#0e7490' }).catch(() => {});
+      chrome.action.setBadgeText({ tabId, text: '↻' }).catch(() => {});
+      chrome.action.setTitle({ tabId, title: 'Redline: click to continue your review' }).catch(() => {});
+      await chrome.storage.session.set({ [resumeKey(tabId)]: { ...r, at: Date.now() } });
+    }
+  });
+});
+
 chrome.action.onClicked.addListener(async (tab) => {
   if (tab.id === undefined) return;
   try {
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+    const resume = await takeResume(tab.id).catch(() => null);
+    if (resume) chrome.action.setTitle({ tabId: tab.id, title: 'Redline: toggle review mode (Alt+Shift+R)' }).catch(() => {});
+    await inject(tab.id, resume);
   } catch (err) {
     // chrome://, the Web Store, the PDF viewer, or file:// without "Allow access to file URLs".
     console.warn('[redline] cannot inject into this page:', err);
@@ -132,6 +182,18 @@ chrome.runtime.onMessage.addListener((msg: BgMessage, sender, sendResponse) => {
         .then(sendResponse)
         .catch((e: unknown) => sendResponse({ ok: false, error: String(e) }));
       return true;
+    case 'resume': {
+      if (tabId === undefined) { sendResponse({ ok: false }); return false; }
+      const done = () => sendResponse({ ok: true });
+      if ('cancel' in msg) void chrome.storage.session.remove(resumeKey(tabId)).then(done, done);
+      else {
+        let origin = '';
+        try { origin = new URL(sender.url ?? '').origin; } catch { /* none */ }
+        const entry: ResumeEntry = { origin, session: msg.session, thread: msg.thread, at: Date.now() };
+        void chrome.storage.session.set({ [resumeKey(tabId)]: entry }).then(done, done);
+      }
+      return true;
+    }
     case 'state':
       if (tabId !== undefined) {
         chrome.action.setBadgeBackgroundColor({ tabId, color: '#c81e2d' }).catch(() => {});

@@ -9,6 +9,8 @@ export const HIGHLIGHT_CSS = `
 ::highlight(rl-relate)  { background-color: rgba(130, 80, 223, 0.12); text-decoration: underline dotted 1.5px #8250df; }
 ::highlight(rl-pending) { background-color: rgba(47, 111, 235, 0.22); }
 ::highlight(rl-draft)   { background-color: rgba(47, 111, 235, 0.18); }
+::highlight(rl-thread) { background-color: rgba(14, 116, 144, 0.13); text-decoration: underline 1.5px rgba(14, 116, 144, 0.75); }
+::highlight(rl-thread-active) { background-color: rgba(14, 116, 144, 0.26); text-decoration: underline 2px #0e7490; }
 ::highlight(rl-flash)   { background-color: rgba(255, 140, 0, 0.45); }
 `;
 
@@ -209,6 +211,40 @@ textarea { font: inherit; color: #1f2328; }
 .sendp .status:empty { display: none; }
 .sendp .err { color: #c21b2b; }
 .sendp .linkish { color: #2f6feb; text-decoration: underline; margin-left: 6px; padding: 0; }
+
+/* Review threads (docs/review-threads.md): teal, apart from review items */
+.tbadge { position: fixed; pointer-events: auto; height: 16px; padding: 0 5px; border-radius: 4px; background: #0e7490; color: #fff; font: 600 10px/16px system-ui, sans-serif; cursor: pointer; box-shadow: 0 0 0 2px #fff, 0 1px 3px rgba(0,0,0,.2); transform: translateY(-55%); white-space: nowrap; }
+.tbadge.yours { background: #c2410c; }
+.tbadge.resolved { background: #8b949e; }
+.tbadge.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgba(14,116,144,.45); }
+.tbadge:hover { filter: brightness(1.12); }
+.threadp { width: 340px; max-height: calc(100vh - 16px); display: flex; flex-direction: column; }
+.threadp .ptitle { align-items: center; }
+.threadp .ptitle-text { flex: 1; }
+.threadp .tclose { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; color: #6b7280; }
+.threadp .tclose:hover { background: #f3f4f6; color: #1f2328; }
+.threadp .quote { border-left-color: #0e7490; }
+.tmsgs { overflow: auto; max-height: 260px; display: flex; flex-direction: column; gap: 8px; margin: 2px 0 8px; }
+.tmsg { padding: 6px 8px; border-radius: 8px; background: #f6f8fa; }
+.tmsg.human { background: #fff7ed; }
+.tmsg.pending { outline: 1px dashed #fdba74; }
+.tmeta { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; color: #6b7280; }
+.tmeta b { color: #1f2328; font-weight: 600; }
+.tmeta time { margin-left: auto; }
+.ttext { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
+.taction { font-size: 11.5px; color: #6b7280; font-style: italic; margin-top: 2px; }
+.tflag { font-size: 11.5px; color: #b45309; margin: 0 0 6px; }
+.threadp textarea { width: 100%; min-height: 54px; resize: vertical; padding: 7px 9px; border: 1px solid #e5e7eb; border-radius: 8px; outline: none; background: #fff; }
+.threadp textarea:focus { border-color: #9ca3af; box-shadow: 0 0 0 3px rgba(15, 23, 42, .05); }
+.tstatus { font-size: 12px; color: #c21b2b; margin-top: 6px; }
+.tstatus:empty { display: none; }
+.threads-sec { margin: 10px 0 4px; }
+.threads-sec .pagehead { display: flex; gap: 6px; align-items: baseline; }
+.threads-sec .terr { font-size: 11.5px; color: #b45309; }
+.item .n.thread { background: #0e7490; border-radius: 4px; min-width: 22px; }
+.item .n.thread.yours { background: #c2410c; }
+.item .n.thread.resolved { background: #8b949e; }
+.item.resolved .what { color: #9ca3af; }
 
 .popover.wide .mode { flex: 1 1 auto; padding: 4px 6px; }
 

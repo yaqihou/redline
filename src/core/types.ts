@@ -1,5 +1,7 @@
 // Data model, design §6 (+ §13 for the v0.2a additions).
 
+import type { PendingThreadAction } from './threads';
+
 export type Intent = 'comment' | 'delete' | 'replace' | 'insert' | 'relate';
 
 /** Two-anchor requests (Relate tool): `target` → `ref`. */
@@ -126,6 +128,8 @@ export interface Session {
   exportedAt?: string;
   generalNote?: string;
   items: Item[];
+  /** Thread replies / resolves / new threads made while the site couldn't record them (docs/review-threads.md §6.3). */
+  threadActions?: PendingThreadAction[];
 }
 
 export const RELATION_LABEL: Record<Relation, string> = {

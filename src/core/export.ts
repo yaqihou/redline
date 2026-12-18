@@ -2,6 +2,7 @@
 
 import { stylesInline } from './styles';
 import { asciiForm } from './text-quote';
+import { threadsMarkdown, type PendingThreadAction, type ThreadsSummary } from './threads';
 import type { ElementRef, ElementTarget, Item, Relation, Session, Target } from './types';
 import { formatWords, INTENT_ICON, isPoint, RELATION_LABEL, type Format } from './types';
 
@@ -14,6 +15,14 @@ export interface ExportOptions {
   orphaned?: Set<string>;
   /** Export only these items (e.g. new / changed since the last export). */
   only?: Set<string>;
+  /** Review threads on the pages of this review (docs/review-threads.md §6.2): a pointer for the agent. */
+  threads?: ThreadsSummary[];
+}
+
+/** The person's thread actions to include: all, or with `only`, those not exported yet. */
+export function pendingFor(session: Session, opts: ExportOptions): PendingThreadAction[] {
+  const all = session.threadActions ?? [];
+  return opts.only ? all.filter((a) => !a.exportedAt) : all;
 }
 
 export const JSON_EXPORT_VERSION = 2;
@@ -252,11 +261,13 @@ export function toMarkdown(session: Session, opts: ExportOptions): string {
   if (questions.length) out.push(`**Questions for you:** ${questions.join(', ')}`);
   if (musts.length) out.push(`**Must fix:** ${musts.join(', ')}`);
   if (questions.length || musts.length) out.push('');
+  const threads = threadsMarkdown(opts.threads ?? [], pendingFor(session, opts));
+  if (threads) out.push(threads);
   for (const p of pages) {
     out.push(`## Page: ${pagePath(p.url)} — ${q(p.title || 'untitled')}`, '');
     for (const it of p.items) out.push(...itemMarkdown(it, opts.orphaned?.has(it.id) ?? false), '');
   }
-  if (!items.length) out.push(opts.only ? '_Nothing new since the last export._' : '_No items._', '');
+  if (!items.length && !threads) out.push(opts.only ? '_Nothing new since the last export._' : '_No items._', '');
   return out.join('\n').replace(/\n+$/, '\n');
 }
 
@@ -281,6 +292,9 @@ export function toJSON(session: Session, opts: ExportOptions): string {
     },
     pages,
     items,
+    threads: opts.threads?.length || pendingFor(session, opts).length
+      ? { documents: opts.threads ?? [], pending: pendingFor(session, opts) }
+      : undefined,
   };
   return JSON.stringify(doc, null, 2) + '\n';
 }

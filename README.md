@@ -24,8 +24,13 @@ and context, to paste into Claude Code, Cursor, Codex or any other coding agent.
   on your computer, **Send** hands the review, plus instructions you type for this send, to an agent
   running in tmux (Claude Code, Codex, …), a session of a messaging tool you configure, or a new agent
   for the site's project.
+- **Review threads** with your agent. On a local dev site that offers them, Redline shows the
+  conversations anchored to passages (question, answer, resolve, reopen), lets you reply and start new
+  ones, and keeps them with the site's sources. Any site can offer them: the open standard is in
+  [docs/review-threads.md](docs/review-threads.md).
 - **Private by design.** No server, no network requests (except to your own bridge on `127.0.0.1`, if you
-  set one up), no host permissions on install: it runs only on the tab where you start it.
+  set one up, and to a local dev site's own thread endpoint), no host permissions on install: it runs
+  only on the tab where you start it.
   See [PRIVACY.md](PRIVACY.md).
 
 | Clean preview | The review list |
@@ -72,6 +77,10 @@ enable **Allow access to file URLs** in Redline's details.
 4. **Relate** (`A`): pick something, then where it relates to.
 5. **Copy** (`Shift+C`) and paste into your agent, or **Send** (`Shift+S`) it there with instructions
    (needs the [bridge](bridge/README.md)).
+
+On a page with review threads, a teal **T3** badge marks each open thread: click it to read, reply,
+resolve or reopen. A comment on selected text then offers **Thread** (kept with the site) or
+**Review note** (in this review). The list (`L`) shows the threads above your items.
 
 Press `?` in review mode for all shortcuts, or open **⋯ → Help & guide** for the full guide.
 

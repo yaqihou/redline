@@ -61,7 +61,8 @@ export class Popover {
   private tags: Tags = {};
   private fieldsBox: HTMLElement | null = null;
 
-  constructor(private root: ShadowRoot) {}
+  /** `onClose`: called whenever the popover closes (saved, cancelled or replaced). */
+  constructor(private root: ShadowRoot, private onClose: () => void = () => {}) {}
 
   get isOpen() { return !!this.el; }
   get currentMode() { return this.mode; }
@@ -257,5 +258,6 @@ export class Popover {
     this.spec = null;
     this.inputs.clear();
     if (notify && s) s.onCancel();
+    this.onClose();
   }
 }
