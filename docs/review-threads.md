@@ -408,7 +408,7 @@ their own style and section.
 (Behaviour this standard asks of Redline; the implementation is a later step.)
 
 - **Show.** Highlight each open thread's passage (a distinct colour from comment items), with a
-  badge `T3`; a **Threads** section in the review list, open first, "waiting on you" first.
+  numbered comment badge in the margin; a **Threads** section in the review list, open first, "waiting on you" first.
   Clicking a badge or row opens the thread: quote, messages, Reply, Resolve / Reply and resolve,
   Reopen.
 - **Start.** On a page with threads, a comment on a text selection offers two modes: **Thread**

@@ -200,6 +200,7 @@ export class Controller {
       noReload: () => void sendToBackground({ type: 'resume', cancel: true }).catch(() => {}),
       toast: (m, a, ms) => this.toast(m, a, ms),
       drawerOpen: () => this.drawer.isOpen,
+      rightEdge: () => this.drawer.left,
       busyChanged: () => this.updateBusy(),
     });
     const threadsReady = this.threads.start();
@@ -432,6 +433,7 @@ export class Controller {
     if (!this.toolbarMoved) this.toolbar.style.right = open ? '380px' : '20px';
     this.status.style.right = open ? '380px' : '20px';
     this.toolbar.querySelector('.list')?.classList.toggle('on', open);
+    this.threads?.schedule(); // thread badges in the right margin move out from under the list
   }
 
   toast(msg: string, actions: Array<[string, () => void]> = [], ms = 3500): HTMLElement {

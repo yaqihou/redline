@@ -1,5 +1,5 @@
 // Review threads on the page (docs/review-threads.md §6.2): find the page's thread endpoint,
-// highlight each open thread's passage with a "T3" badge, and open a thread card to read,
+// highlight each open thread's passage with a numbered comment badge, and open a thread card to read,
 // reply, resolve or reopen. Writes go to the site's own endpoint (same origin, loopback); when
 // it can't take them, they are kept with the review as pending actions for the export (§6.3).
 
@@ -30,6 +30,8 @@ export interface ThreadsHost {
   noReload(): void;
   toast(msg: string, actions?: Array<[string, () => void]>, ms?: number): void;
   drawerOpen(): boolean;
+  /** Where the free page area ends on the right (the review list, when open, covers the rest). */
+  rightEdge(): number;
   /** The card's unsent text changed (sent, cleared, closed): see Controller.updateBusy. */
   busyChanged(): void;
 }
@@ -213,8 +215,15 @@ export class ThreadsView {
     this.schedule();
   }
 
+  /**
+   * One badge per open thread: a comment pill with its number. It goes in the margin to the right
+   * of the passage's paragraph, level with the passage's last line, so it never covers page text
+   * (badges on the same line queue up side by side). Without room in the margin it sits just
+   * above the end of the passage.
+   */
   private paintBadges() {
     const seen = new Set<string>();
+    const placed: Array<{ l: number; r: number; t: number }> = [];
     for (const t of this.doc?.threads ?? []) {
       if (t.status !== 'open' && t.id !== this.openId) continue;
       const r = this.ranges.get(t.id);
@@ -225,20 +234,33 @@ export class ThreadsView {
       let b = this.badges.get(t.id);
       if (!b) {
         const id = t.id;
-        b = h('div', { class: 'tbadge' });
+        b = h('div', { class: 'tbadge', role: 'button', tabindex: '0' }, icon('comment', 12), h('span', { class: 'tnum' }));
         b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
         b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); this.open(id); });
+        b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); this.open(id); } });
         this.badges.set(t.id, b);
         this.layer.append(b);
       }
       const w = waitingOn(t);
       const cls = `tbadge${t.status !== 'open' ? ' resolved' : w === 'human' ? ' yours' : ''}${t.id === this.openId ? ' on' : ''}`;
       if (b.className !== cls) b.className = cls;
-      const text = `T${threadNumber(t.id)}`;
-      if (b.textContent !== text) b.textContent = text;
-      b.title = `Thread ${threadNumber(t.id)}${t.status !== 'open' ? ' (resolved)' : w === 'human' ? ': waiting on you' : ': waiting on the agent'}`;
-      b.style.left = `${last.right + 3}px`;
-      b.style.top = `${last.top}px`;
+      const n = threadNumber(t.id);
+      const num = b.querySelector('.tnum')!;
+      if (num.textContent !== n) num.textContent = n;
+      const label = `Thread ${n}${t.status !== 'open' ? ' (resolved)' : w === 'human' ? ': waiting on you' : ': waiting on the agent'}`;
+      if (b.title !== label) { b.title = label; b.setAttribute('aria-label', label); }
+      // Measure, then place: the paragraph's right edge, or above the passage's end.
+      const bw = b.offsetWidth || 40, bh = b.offsetHeight || 20;
+      const end = r!.endContainer.nodeType === 1 ? r!.endContainer as Element : r!.endContainer.parentElement;
+      const block = end?.closest('p, li, blockquote, h1, h2, h3, h4, h5, h6, pre, td, th, dd, dt, figcaption, summary') ?? end;
+      const right = Math.max(block?.getBoundingClientRect().right ?? last.right, last.right);
+      let left = right + 10, top = last.top + last.height / 2 - bh / 2;
+      const edge = Math.min(innerWidth, this.host.rightEdge()) - 8;
+      if (left + bw > edge) { left = Math.max(8, Math.min(last.right - bw / 2, edge - bw)); top = last.top - bh - 3; }
+      for (const p of placed) if (Math.abs(p.t - top) < bh && left < p.r + 4 && p.l < left + bw) left = p.r + 4;
+      placed.push({ l: left, r: left + bw, t: top });
+      b.style.left = `${left}px`;
+      b.style.top = `${top}px`;
     }
     for (const [id, b] of this.badges) if (!seen.has(id)) { b.remove(); this.badges.delete(id); }
   }

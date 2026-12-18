@@ -78,7 +78,7 @@ enable **Allow access to file URLs** in Redline's details.
 5. **Copy** (`Shift+C`) and paste into your agent, or **Send** (`Shift+S`) it there with instructions
    (needs the [bridge](bridge/README.md)).
 
-On a page with review threads, a teal **T3** badge marks each open thread: click it to read, reply,
+On a page with review threads, a numbered teal comment badge marks each open thread: click it to read, reply,
 resolve or reopen. A comment on selected text then offers **Thread** (kept with the site) or
 **Review note** (in this review). The list (`L`) shows the threads above your items.
 

@@ -1113,7 +1113,7 @@ try {
       await ext.triggerAction(page);
       await sleep(1200);
       check('threads: open threads are highlighted from the milestones', (await highlights())['rl-thread']?.[0] === 'a question goes into a thread', JSON.stringify((await highlights())['rl-thread']));
-      check('threads: each gets a T badge', ((await ui('.threads-layer'))?.text ?? '').trim() === 'T1', (await ui('.threads-layer'))?.text);
+      check('threads: each gets a numbered comment badge', ((await ui('.threads-layer'))?.text ?? '').trim() === '1' && !!(await ui('.tbadge .ic-comment')), (await ui('.threads-layer'))?.text);
       check('threads: the site UI steps aside (review-threads:host)', (await siteUi()) === 'hidden');
       await page.keyboard.press('Escape'); await sleep(100); // Edit tool off: single-key shortcuts
       await page.keyboard.press('l'); await sleep(300);

@@ -85,6 +85,8 @@ export class Drawer {
   }
 
   get isOpen() { return this.el.classList.contains('open'); }
+  /** Left edge of the open list (things placed in the page's right margin must stay left of it). */
+  get left(): number { return this.isOpen ? innerWidth - this.el.offsetWidth : innerWidth; } // (where it ends up: it slides in)
   open() { this.el.classList.add('open'); }
   close() { this.el.classList.remove('open'); }
 
@@ -163,7 +165,7 @@ export class Drawer {
     for (const r of t.rows) {
       const cls = r.status !== 'open' ? 'resolved' : r.waiting === 'human' ? 'yours' : '';
       const row = h('div', { class: `item thread ${cls}`, title: r.id ? 'Open the thread' : 'Goes to the agent with your next Copy or Send' },
-        h('div', { class: `n thread ${cls}`, text: r.id ? `T${r.n}` : '+' }),
+        h('div', { class: `n thread ${cls}` }, icon('comment', 11), h('span', { text: r.id ? String(r.n) : '+' })),
         h('div', { class: 'main' },
           h('div', { class: 'kind', text: !r.id ? 'New thread · not recorded yet' : r.status !== 'open' ? 'Resolved' : r.waiting === 'human' ? 'Waiting on you' : 'Waiting on the agent' }),
           h('div', { class: 'what', text: r.quote ? quoted(clip(r.quote, 120), 120) : 'About the page as a whole' }),

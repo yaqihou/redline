@@ -4,6 +4,13 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-18
+
+### Changed
+- Thread badges are now numbered comment pills placed in the margin beside the passage, so they
+  no longer cover page text and are easier to spot. Filled with an amber dot: waiting on you; grey:
+  resolved. They are focusable (Enter opens the thread), and the review list uses the same look.
+
 ## [0.6.0] - 2026-12-17
 
 ### Added
@@ -89,6 +96,7 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 - Robust anchoring: CSS selector, XPath, text quote with context, nearest heading.
 - Review list; export as Markdown or JSON, by copy or download; restore the previous review.
 
+[0.6.1]: https://github.com/yaqihou/redline/releases/tag/v0.6.1
 [0.6.0]: https://github.com/yaqihou/redline/releases/tag/v0.6.0
 [0.5.1]: https://github.com/yaqihou/redline/releases/tag/v0.5.1
 [0.5.0]: https://github.com/yaqihou/redline/releases/tag/v0.5.0
