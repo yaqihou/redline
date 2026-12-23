@@ -25,8 +25,8 @@ and context, to paste into Claude Code, Cursor, Codex or any other coding agent.
   running in tmux (Claude Code, Codex, …), a session of a messaging tool you configure, or a new agent
   for the site's project.
 - **Review threads** with your agent. On a local dev site that offers them, Redline shows the
-  conversations anchored to passages (question, answer, resolve, reopen), lets you reply and start new
-  ones, and keeps them with the site's sources. Any site can offer them: the open standard is in
+  conversations anchored to passages (question, answer, resolve, reopen) and lets you reply and start new
+  ones. Your side stays a draft until you save, copy or send; then it is kept with the site's sources. Any site can offer them: the open standard is in
   [docs/review-threads.md](docs/review-threads.md).
 - **Private by design.** No server, no network requests (except to your own bridge on `127.0.0.1`, if you
   set one up, and to a local dev site's own thread endpoint), no host permissions on install: it runs
@@ -80,7 +80,8 @@ enable **Allow access to file URLs** in Redline's details.
 
 On a page with review threads, a numbered teal comment badge marks each open thread: click it to read, reply,
 resolve or reopen. A comment on selected text then offers **Thread** (kept with the site) or
-**Review note** (in this review). The list (`L`) shows the threads above your items.
+**Review note** (in this review). What you write in threads is a draft you can still change; **Save** (`S`),
+Copy or Send writes all drafts to the site at once. The list (`L`) shows the threads above your items.
 
 Press `?` in review mode for all shortcuts, or open **⋯ → Help & guide** for the full guide.
 
@@ -94,6 +95,8 @@ Press `?` in review mode for all shortcuts, or open **⋯ → Help & guide** for
 | `P` / `L` / `M` / `O` / `V` | Page note / list / preview / open long texts / viewport sizes |
 | `Shift+C` / `Shift+N` | Copy the review / copy only new or changed items |
 | `Shift+S` | Send to your coding agent, with instructions |
+| `S` | Save thread drafts to the site (Copy and Send do it too) |
+| `Ctrl+Enter` | Press the main button of the open card: save a comment, start a thread, reply, send |
 | `Esc`, right-click | Cancel the current step (right-click only while something is open) |
 
 ## Limits

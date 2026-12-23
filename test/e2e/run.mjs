@@ -1125,9 +1125,16 @@ try {
       check('threads: the badge opens the thread', ((await ui('.threadp'))?.text ?? '').includes('Is this sentence clear enough?'));
       check('...its passage is the active highlight', (await highlights())['rl-thread-active']?.[0] === 'a question goes into a thread');
       await page.keyboard.type('Yes, clear enough.');
-      await clickUi('.threadp [data-op="reply"]'); await sleep(400);
+      check('threads: the Reply button shows its shortcut', /Ctrl ↵/.test((await ui('.threadp [data-op="reply"]'))?.text ?? ''));
+      await saveShortcut(); await sleep(200);
+      check('threads: Ctrl+Enter keeps the reply as a draft, and posts nothing', ((await ui('.threadp .tmsg.pending'))?.text ?? '').includes('draft') && !(await log()).log.some((x) => x.op === 'reply'), (await ui('.threadp .tmsg.pending'))?.text);
+      check('...the badge shows it, and the toolbar offers Save', !!(await ui('.tbadge.draft')) && ((await ui('.save-threads.shown'))?.text ?? '').includes('Save 1'));
+      await clickUi('.threadp .tacts button'); await sleep(200);
+      check('...Edit puts it back in the box', (await uiValue('.threadp textarea')) === 'Yes, clear enough.' && !(await ui('.threadp .tmsg.pending')));
+      await saveShortcut();
+      await clickUi('.tb.save-threads'); await sleep(500);
       const card = (await ui('.threadp'))?.text ?? '';
-      check('threads: Reply posts to the endpoint and shows the message', card.includes('Yes, clear enough.') && card.includes('waiting on the agent'), card.slice(0, 200));
+      check('threads: Save posts it to the endpoint and shows the message', card.includes('Yes, clear enough.') && card.includes('waiting on the agent'), card.slice(0, 200));
       const l1 = (await log()).log.at(-1);
       check('...as same-origin JSON (the page origin, from the content script)', l1?.op === 'reply' && l1.origin === TBASE, JSON.stringify(l1));
 
@@ -1146,9 +1153,11 @@ try {
         if (!(await hosts())) { await ext.triggerAction(page); await sleep(1200); }
         await clickUi('.tbadge');
       }
-      await clickUi('.threadp [data-op="resolve"]');
+      await clickUi('.threadp [data-op="resolve"]'); await sleep(600);
+      check('threads: Resolve is a draft too: no rebuild yet', await page.evaluate(() => !!document.querySelector('[data-review-thread-start]')) && ((await ui('.threadp'))?.text ?? '').includes('The resolve is a draft'));
+      await clickUi('.tb.save-threads');
       await sleep(2500);
-      check('threads: Resolve rebuilt the page, and Redline came back by itself', (await hosts()) === 1 && (await page.evaluate(() => !document.querySelector('[data-review-thread-start]'))));
+      check('threads: saving it rebuilt the page, and Redline came back by itself', (await hosts()) === 1 && (await page.evaluate(() => !document.querySelector('[data-review-thread-start]'))));
       check('...with the thread open, resolved', ((await ui('.threadp'))?.text ?? '').includes('resolved'), (await ui('.threadp'))?.text?.slice(0, 120));
       check('...and the site UI, started after Redline, asked and stepped aside (review-threads:query)', (await siteUi()) === 'hidden');
       await page.keyboard.press('Escape'); await sleep(150);
@@ -1168,24 +1177,40 @@ try {
       await clickUi('.actionbar button');
       check('threads: a comment offers Thread / Review note', ((await ui('.popover'))?.text ?? '').includes('Start thread') && !!(await ui('.popover .mode[data-mode="item"]')));
       await page.keyboard.type('Who answers first?');
+      // Ctrl+Enter also works when the focus has left the text box.
+      { const q = await ui('.popover .quote'); await page.mouse.click(q.box.x, q.box.y); await sleep(100); }
+      await saveShortcut(); await sleep(400);
+      check('threads: a new thread is a draft on its passage, and the page did not reload', !!(await ui('.tbadge.draft')) && !(await ui('.popover')) && !(await log()).log.some((x) => x.op === 'add') && (await highlights())['rl-thread']?.includes('An agent answers in the thread'));
+      await page.reload({ waitUntil: 'load' }); await sleep(300);
+      if (!(await hosts())) { await ext.triggerAction(page); await sleep(1200); }
+      check('threads: drafts survive a reload (offered with the review)', ((await ui('.toasts'))?.text ?? '').includes('1 thread draft'), (await ui('.toasts'))?.text);
+      await clickUi('.toasts button'); await sleep(400);
+      await clickUi('.tbadge.draft'); await sleep(200);
+      check('threads: the draft opens to be changed', (await uiValue('.popover textarea')) === 'Who answers first?');
+      await page.keyboard.press('End'); await page.keyboard.type(' Always?');
       await saveShortcut();
+      await page.keyboard.press('Escape'); await sleep(100);
+      await page.keyboard.press('s');
       await sleep(2500);
       const l2 = (await log()).log.filter((x) => x.op === 'add').at(-1);
-      check('threads: Start thread posts the quote with its context', l2?.quote === 'An agent answers in the thread' && l2.prefix?.endsWith('it is about. ') && l2.suffix?.startsWith(', changes the text'), JSON.stringify(l2));
-      check('...and Redline comes back after the rebuild with the new thread open', (await hosts()) === 1 && ((await ui('.threadp'))?.text ?? '').includes('Thread 3'), (await ui('.threadp'))?.text?.slice(0, 80));
-      check('...highlighted from its new milestones', (await highlights())['rl-thread-active']?.[0] === 'An agent answers in the thread');
+      check('threads: Start thread posts the quote with its context', l2?.quote === 'An agent answers in the thread' && l2.text === 'Who answers first? Always?' && l2.prefix?.endsWith('it is about. ') && l2.suffix?.startsWith(', changes the text'), JSON.stringify(l2));
+      check('...and Redline comes back after the rebuild with the new thread', (await hosts()) === 1 && ((await ui('.threads-layer'))?.text ?? '').trim() === '3' && !(await ui('.tbadge.draft')), (await ui('.threads-layer'))?.text);
+      check('...and says what was saved, after the reload', ((await ui('.toasts'))?.text ?? '').includes('Saved 1 thread change'), (await ui('.toasts'))?.text);
+      check('...highlighted from its new milestones', (await highlights())['rl-thread']?.[0] === 'An agent answers in the thread');
       check('...and the edit made before it is shown in the page again at once (no click needed)', (await page.evaluate(() => document.querySelectorAll('redline-ins').length)) === 1);
       check('...and took the threads over while the page was still loading (the site\'s UI was not up meanwhile)', (await page.evaluate(() => window.__siteUiShownAfterLoad)) !== true);
       await page.keyboard.press('Escape'); await sleep(150);
 
       // The site refuses a passage it can't anchor: say why, offer to keep it as a review note.
+      if (!(await ui('.tool-edit.on'))) await clickUi('.tool-edit');
       {
         const a = await textCoords('once it is done'), b = await textCoords('Nothing here');
         await page.mouse.move(a.x1, a.y1); await page.mouse.down(); await page.mouse.move(b.x2, b.y2, { steps: 8 }); await page.mouse.up(); await sleep(250);
       }
       await clickUi('.actionbar button');
       await page.keyboard.type('Across two paragraphs');
-      await saveShortcut();
+      await saveShortcut(); await sleep(200);
+      await clickUi('.tb.save-threads');
       await sleep(600);
       const toast = (await ui('.toasts'))?.text ?? '';
       check('threads: a refused thread shows the site\'s reason', toast.includes("can't find that passage"), toast);
@@ -1193,8 +1218,22 @@ try {
       await clickUi('.toasts button');
       check('...and Keep as a review note makes it an item', Number((await ui('.count'))?.text) === before + 1);
 
-      await page.keyboard.press('C'); await sleep(400);
+      // Several drafts and Copy: all written first, one reload, and the copy points at them.
+      if (await ui('.tool-edit.on')) await page.keyboard.press('Escape');
+      for (const [passage, words] of [['a draft post', 'Which post?'], ['production build', 'Name the command?']]) {
+        if (!(await ui('.tool-edit.on'))) await clickUi('.tool-edit');
+        await selectText(passage); await clickUi('.actionbar button');
+        await page.keyboard.type(words); await saveShortcut(); await sleep(200);
+        await page.keyboard.press('Escape'); await sleep(100);
+      }
+      let loads = 0; const onLoad = () => { loads++; }; page.on('load', onLoad);
+      await page.keyboard.press('C'); await sleep(3000);
+      page.off('load', onLoad);
+      { const all = (await log()).log.filter((x) => x.op === 'add').map((x) => x.text); check('threads: Copy writes all drafts first', ['Which post?', 'Name the command?'].every((w) => all.filter((t) => t === w).length === 1), all.join(' | ')); }
+      check('...with one reload of the page', loads === 1, `${loads} reloads`);
+      check('...and says so after it', ((await ui('.toasts'))?.text ?? '').includes('2 thread changes saved'), (await ui('.toasts'))?.text);
       const md = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+      check('...the copy counts them', md.includes('3 open, 3 waiting on you') && !md.includes('## Thread replies'), md.slice(600, 1100));
       check('threads: the export points the agent at the open threads', md.includes('## Review threads') && md.includes('**fixture-post**') && md.includes('curl -s'), md.slice(0, 400));
 
       // Read-only: replies are kept with the review and go out with the next export (§6.3).

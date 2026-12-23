@@ -4,6 +4,19 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 
 ## [Unreleased]
 
+### Added
+- **Thread drafts.** Starting, answering, resolving or reopening a review thread no longer changes the
+  site (and reloads the page) each time. It is a draft in your review that you can still edit or
+  delete. **Save** (`S`), **Copy** or **Send** writes all drafts to the site together, with one reload,
+  before the export is built, so the agent finds them. Drafts survive a reload or a browser restart.
+- Buttons show their shortcut (`Ctrl+Enter`), and it works wherever the focus is while a card is open.
+
+### Changed
+- An agent that watches a site's threads now sees your side when you save, copy or send, not at once.
+- The Send dialog counts thread drafts, and threads waiting on the agent, as part of the review: threads can be sent
+  without any other item.
+- A thread the site refuses is included in Copy and Send as text, with the site's reason.
+
 ## [0.7.0] - 2026-12-23
 
 ### Added

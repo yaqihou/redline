@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { toJSON, toMarkdown } from '../../src/core/export';
 import {
-  endpointFor, isLoopback, parseThreadResponse, parseThreadsDoc, pendingLine, sortThreads, summarize, threadsMarkdown, waitingOn,
-  type Thread,
+  alreadyRecorded, endpointFor, isLoopback, parseThreadResponse, parseThreadsDoc, pendingLine, sortThreads, summarize, threadsMarkdown, waitingOn,
+  type PendingThreadAction, type Thread,
 } from '../../src/core/threads';
 import type { Session } from '../../src/core/types';
 
@@ -110,6 +110,23 @@ describe('endpointFor (same origin, loopback only)', () => {
   });
 });
 
+describe('alreadyRecorded', () => {
+  const a = (o: Partial<PendingThreadAction>): PendingThreadAction => ({ op: 'add', doc: 'd', at: 'x', ...o });
+  const human = { author: 'Sam', kind: 'human' as const, at: 'x' };
+  const t: Thread = { id: 't1', quote: 'the old  theme', status: 'open', created: 'x', messages: [{ ...human, text: 'Keep this?' }] };
+  it('recognises a draft the site already has', () => {
+    expect(alreadyRecorded([t], a({ quote: 'the old theme', text: 'Keep this?' }))).toBe(true);
+    expect(alreadyRecorded([t], a({ quote: 'the old theme', text: 'Another point' }))).toBe(false);
+    const r = { ...t, messages: [...t.messages, { ...human, text: 'Yes' }] };
+    expect(alreadyRecorded([r], a({ op: 'reply', id: 't1', text: 'Yes' }))).toBe(true);
+    expect(alreadyRecorded([r], a({ op: 'resolve', id: 't1', text: 'Yes' }))).toBe(false);
+  });
+  it('an agent saying the same words is not our draft', () => {
+    const r: Thread = { ...t, messages: [...t.messages, { author: 'writer', kind: 'agent', at: 'x', text: 'Yes' }] };
+    expect(alreadyRecorded([r], a({ op: 'reply', id: 't1', text: 'Yes' }))).toBe(false);
+  });
+});
+
 describe('export', () => {
   const pending = [
     { op: 'reply' as const, doc: 'static-site-notes', id: 't3', text: 'Say "in seconds"\ninstead.', at: '2026-12-17T22:00:00Z' },
@@ -119,6 +136,7 @@ describe('export', () => {
 
   it('writes one line per pending action', () => {
     expect(pendingLine(pending[0])).toBe(`- static-site-notes#t3 — reply: "Say 'in seconds' ↵ instead."`);
+    expect(pendingLine({ ...pending[1], error: 'already resolved' })).toContain('(the site did not take it: already resolved)');
     expect(pendingLine(pending[1])).toBe('- static-site-notes#t5 — resolve');
     expect(pendingLine(pending[2])).toBe('- static-site-notes — new thread on "the old theme": "Keep this?"');
   });

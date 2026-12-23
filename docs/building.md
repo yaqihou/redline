@@ -137,6 +137,8 @@ would be giving up.
 | Copy and paste was the last manual step | Send, through an optional local bridge, so the extension itself needs no extra permission on install |
 | Reloading the extension left an old copy running that couldn't save | It notices, steps aside, and says so. The previous review is kept one step back |
 | The agent had questions too, and nowhere to ask them | Review threads, as an open standard rather than a private feature |
+| Every thread rewrote the source and reloaded the page mid-review | Thread actions are drafts; Save, Copy or Send writes them together |
+| The shortcuts existed, but only in tooltips | Main buttons show their key |
 
 Two habits did most of the work. **Look first, then build:** existing tools were studied to learn from.
 **Use it at once:** the best requests came from the first minutes with each version. The tests

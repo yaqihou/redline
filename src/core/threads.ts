@@ -40,9 +40,21 @@ export interface ThreadsDoc {
   threads: Thread[];
 }
 
-/** A reply, resolve, reopen or new thread made in Redline while the endpoint can't take it (§6.3). */
+/**
+ * A reply, resolve, reopen or new thread made in Redline and not written to the site yet: a draft
+ * until the person saves, copies or sends (§6.2), or for good when the endpoint can't take it (§6.3).
+ */
 export interface PendingThreadAction {
   op: 'add' | 'reply' | 'resolve' | 'reopen';
+  /** Names the draft in the UI (absent in reviews saved before 0.8). */
+  key?: string;
+  /** Where to write it: the endpoint the page named. Absent when the site is read-only. */
+  endpoint?: string;
+  /** The page it was made on (for the export's pointer to its threads). */
+  page?: string;
+  tags?: string[];
+  /** Why the site didn't take it, at the last attempt. */
+  error?: string;
   doc: string;
   id?: string;
   quote?: string;
@@ -52,6 +64,25 @@ export interface PendingThreadAction {
   at: string;
   /** Last time it went out in an export or a send. */
   exportedAt?: string;
+}
+
+/** Not handed over yet, neither to the site nor to the agent as text. */
+export const isDraft = (a: PendingThreadAction) => !a.exportedAt;
+
+const norm = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
+
+/**
+ * Whether the site already has this draft: it was written, but the page went away before Redline
+ * could note it. Writing it again would post the same words twice.
+ */
+export function alreadyRecorded(threads: Thread[], a: PendingThreadAction): boolean {
+  if (a.op === 'add') {
+    return threads.some((t) => t.status === 'open' && norm(t.quote) === norm(a.quote) && t.messages[0]?.kind === 'human' && norm(t.messages[0].text) === norm(a.text));
+  }
+  const t = threads.find((x) => x.id === a.id);
+  const last = t?.messages[t.messages.length - 1];
+  if (!t || !last || last.kind !== 'human' || norm(last.text) !== norm(a.text)) return false;
+  return a.op === 'reply' ? !last.action : last.action === a.op;
 }
 
 export const isThreadId = (s: unknown): s is string => typeof s === 'string' && /^t[1-9]\d*$/.test(s);
@@ -190,9 +221,14 @@ const q = (s: string) => `"${oneLine(s).replace(/"/g, "'")}"`;
 
 /** A pending action as one Markdown list line (§6.3). */
 export function pendingLine(a: PendingThreadAction): string {
+  const line = actionLine(a);
+  return a.error ? `${line} (the site did not take it: ${oneLine(a.error)})` : line;
+}
+
+function actionLine(a: PendingThreadAction): string {
   const where = a.id ? `${a.doc}#${a.id}` : a.doc;
   switch (a.op) {
-    case 'add': return `- ${where} — new thread on ${q(a.quote ?? '')}: ${q(a.text ?? '')}`;
+    case 'add': return `- ${where} — new thread on ${q(a.quote ?? '')}${a.tags?.length ? ` [${a.tags.join(', ')}]` : ''}: ${q(a.text ?? '')}`;
     case 'reply': return `- ${where} — reply: ${q(a.text ?? '')}`;
     case 'resolve': return `- ${where} — resolve${a.text?.trim() ? ` with: ${q(a.text)}` : ''}`;
     case 'reopen': return `- ${where} — reopen${a.text?.trim() ? ` with: ${q(a.text)}` : ''}`;

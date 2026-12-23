@@ -17,7 +17,7 @@ import type { BgMessage, BridgeResult } from './content/messages';
 // the page. When the tab has loaded again, Redline is re-injected with the same review (and the
 // thread open), if the extension may run there (the optional 127.0.0.1 permission); otherwise the
 // next click on the icon resumes it.
-interface ResumeEntry { origin: string; session: string; thread?: string; at: number }
+interface ResumeEntry { origin: string; session: string; thread?: string; note?: string; at: number }
 const resumeKey = (tabId: number) => `resume:${tabId}`;
 const RESUME_MS = 90_000;
 
@@ -37,8 +37,8 @@ async function inject(tabId: number, resume: ResumeEntry | null, early = false) 
       await chrome.scripting.executeScript({
         target: { tabId },
         injectImmediately: early,
-        func: (session: string, thread: string) => { (window as unknown as { __redlineResume?: unknown }).__redlineResume = { session, thread: thread || undefined }; },
-        args: [resume.session, resume.thread ?? ''],
+        func: (session: string, thread: string, note: string) => { (window as unknown as { __redlineResume?: unknown }).__redlineResume = { session, thread: thread || undefined, note: note || undefined }; },
+        args: [resume.session, resume.thread ?? '', resume.note ?? ''],
       });
     }
   }
@@ -225,7 +225,7 @@ chrome.runtime.onMessage.addListener((msg: BgMessage, sender, sendResponse) => {
       else {
         let origin = '';
         try { origin = new URL(sender.url ?? '').origin; } catch { /* none */ }
-        const entry: ResumeEntry = { origin, session: msg.session, thread: msg.thread, at: Date.now() };
+        const entry: ResumeEntry = { origin, session: msg.session, thread: msg.thread, note: msg.note, at: Date.now() };
         void chrome.storage.session.set({ [resumeKey(tabId)]: entry }).then(done, done);
       }
       return true;

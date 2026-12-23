@@ -5,13 +5,13 @@
 import { humanTarget, quoted } from '../core/describe';
 import { exportFilename, itemTitle, orderItems, toJSON, toMarkdown, toPlainText } from '../core/export';
 import type { LiveGap } from '../core/gap';
-import type { FormatKey, Intent, Item, Relation, Session, Tags, Target, TextQuote } from '../core/types';
+import type { FormatKey, Intent, Item, Relation, Session, Tags, Target } from '../core/types';
 import { isNew, isPoint, RELATION_LABEL } from '../core/types';
 import {
   anchorTarget, currentEnv, currentPage, elementTarget, groupTarget, invalidateTextIndex, liveGapTarget, liveName, rangeFor,
   rangeOffsets, setOwnership, textIndex, textTarget, type Anchor,
 } from './anchors';
-import { h } from './dom';
+import { h, isSubmitKey } from './dom';
 import { Drawer } from './drawer';
 import { gapAt, gapLabel, gapLine } from './gaps';
 import { icon, type IconName } from './icons';
@@ -23,10 +23,10 @@ import { Popover, SNIPPETS, type Field, type Mode } from './popover';
 import { Preview, type PreviewMode } from './preview';
 import { anchorRect, box, Renderer, type Draft } from './renderer';
 import { Editor, type InsSel, type SegChange } from './editor';
-import { clearSlot, loadPrefs, loadPrev, loadSlot, savePrefs, saveSlot, type Prefs } from './store';
+import { clearSlot, hasContent, loadPrefs, loadPrev, loadSlot, savePrefs, saveSlot, type Prefs } from './store';
 import { UI_CSS } from './styles';
-import { ThreadsView } from './threads';
-import type { PendingThreadAction } from '../core/threads';
+import { ThreadsView, type FlushResult } from './threads';
+import { isDraft, type PendingThreadAction, type ThreadsSummary } from '../core/threads';
 
 type Tool = 'edit' | 'element' | 'text' | 'relate' | null;
 type ExportFormat = 'md' | 'txt' | 'json';
@@ -107,10 +107,28 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function pagePathOf(url: string) { try { const u = new URL(url); return u.pathname + u.search; } catch { return url; } }
 
+/** Tags as the thread format has them (docs/review-threads.md §2.3). */
+function tagList(tags: Tags): string[] | undefined {
+  const t = [tags.question && 'question', tags.priority].filter((x): x is string => !!x);
+  return t.length ? t : undefined;
+}
+
+/** "3 items, 1 thread draft" */
+function contents(s: Session): string {
+  const n = s.items.length, d = (s.threadActions ?? []).filter(isDraft).length;
+  return [n || !d ? `${n} item${n === 1 ? '' : 's'}` : '', d ? `${d} thread draft${d === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
+}
+
+/** What a hand-off did with the thread drafts, for its toast. */
+function threadsNote(r: FlushResult): string {
+  return (r.written ? ` · ${r.written} thread change${r.written === 1 ? '' : 's'} saved` : '')
+    + (r.failed.length ? ` · ${r.failed.length} the site didn't take, included as text` : '');
+}
+
 interface RelateSource { target: Target; anchor: Anchor }
 
 /** Set by the service worker when it re-injects Redline after the site reloaded the page under a thread write. */
-export interface Resume { session: string; thread?: string }
+export interface Resume { session: string; thread?: string; note?: string }
 
 export class Controller {
   on = false;
@@ -201,9 +219,9 @@ export class Controller {
       changed: () => this.refresh(),
       pending: () => this.session.threadActions ?? [],
       addPending: (a) => this.addThreadAction(a),
-      beforeReload: (thread) => { this.flushSave(); void sendToBackground({ type: 'resume', session: this.session.id, thread }).catch(() => {}); },
-      noReload: () => void sendToBackground({ type: 'resume', cancel: true }).catch(() => {}),
-      toast: (m, a, ms) => this.toast(m, a, ms),
+      setPending: (a, change) => { Object.assign(a, change); this.flushSave(); },
+      removePending: (a) => { this.session.threadActions = (this.session.threadActions ?? []).filter((x) => x !== a); this.flushSave(); },
+      editDraft: (a) => this.editDraft(a),
       drawerOpen: () => this.drawer.isOpen,
       rightEdge: () => this.drawer.left,
       busyChanged: () => this.updateBusy(),
@@ -217,9 +235,11 @@ export class Controller {
   /**
    * docs/review-threads.md §6.2: while the person has unsent text in a thread card or the comment
    * popover on a page with threads, `data-review-busy` on <html> asks the site's live reload to wait.
+   * So does a hand-off (handOff): writing the drafts, then copying or sending, must not be cut short.
    */
+  private holds = 0;
   private updateBusy() {
-    const busy = this.on && !!this.threads?.active && (this.threads.isDirty() || (this.popover.isOpen && this.popover.isDirty()));
+    const busy = this.on && (this.holds > 0 || !!this.threads?.active && (this.threads.isDirty() || (this.popover.isOpen && this.popover.isDirty())));
     const html = document.documentElement;
     if (busy && !html.hasAttribute('data-review-busy')) html.setAttribute('data-review-busy', '');
     else if (!busy && html.hasAttribute('data-review-busy')) html.removeAttribute('data-review-busy');
@@ -231,7 +251,9 @@ export class Controller {
     if (this.on && slot && slot.id === r.session) this.restore(slot, true);
     else void this.offerRestore();
     await threadsReady;
-    if (this.on && r.thread) this.threads?.open(r.thread);
+    if (!this.on) return;
+    if (r.thread) this.threads?.open(r.thread);
+    if (r.note) this.toast(r.note);
   }
 
   deactivate() {
@@ -298,6 +320,8 @@ export class Controller {
     this.toasts = h('div', { class: 'toasts rl' });
     this.status = h('div', { class: 'status rl', style: 'display:none' });
     this.toolbar = this.buildToolbar();
+    // Saving from the toolbar must not take the caret out of an open thread's reply box.
+    this.toolbar.querySelector('.save-threads')?.addEventListener('mousedown', (e) => e.preventDefault());
     this.root.append(h('div', { class: 'frame' }), this.layer, this.hoverBox, this.hoverGapEl, this.hoverLabel, this.toolbar, this.status, this.toasts);
     this.popover = new Popover(this.root, () => this.updateBusy());
     this.root.addEventListener('input', () => this.updateBusy());
@@ -305,7 +329,12 @@ export class Controller {
       root: this.root,
       origin: () => this.session.origin,
       pageUrl: () => currentPage().url,
-      counts: () => ({ all: this.session.items.length, fresh: this.session.items.filter(isNew).length }),
+      counts: () => {
+        const drafts = this.drafts().length;
+        // Threads waiting on the agent are part of a review too: the prompt points at them.
+        const waiting = this.threads?.summary()?.waitingAgent ?? 0;
+        return { all: this.session.items.length + drafts + waiting, fresh: this.session.items.filter(isNew).length + drafts };
+      },
       send: (req) => this.sendToAgent(req),
       openSetup: () => void sendToBackground({ type: 'help', section: 'agent' }).catch(() => {}),
       onClose: () => { if (this.editor?.active) this.editor.render(); },
@@ -318,6 +347,8 @@ export class Controller {
       onExport: (f, d, onlyNew) => void this.exportAs(f, d, onlyNew),
       onClear: () => this.clearAll(),
       onClose: () => this.toggleDrawer(false),
+      onDraft: (key) => { const a = this.drafts().find((x) => x.key === key); if (a) this.editDraft(a); },
+      onSaveThreads: () => void this.saveThreads(),
       onThread: (id) => { this.popover.cancel(); this.threads?.open(id); },
     });
     this.editor = new Editor({
@@ -363,6 +394,7 @@ export class Controller {
       this.tb('eye', 'Preview', 'Preview edits in the page (M): markup, then clean, then off', () => this.cyclePreview(), 'preview'),
       h('span', { class: 'sep' }),
       h('button', { class: 'tb list', title: 'Review list (L)', 'aria-label': 'Review list', onclick: () => this.toggleDrawer() }, icon('list'), h('span', { class: 'count', text: '0' })),
+      this.tb('save', 'Save', 'Save the thread drafts to the site (S)', () => void this.saveThreads(), 'save-threads'),
       h('div', { class: 'split', role: 'group', 'aria-label': 'Copy' },
         this.tb('copy', 'Copy', 'Copy review as Markdown (Shift+C)', () => void this.exportAs(this.copyFormat, 'copy'), 'copy'),
         h('button', { class: 'tb copy-more', title: 'Copy as… (Markdown, plain text, JSON), new only, download', 'aria-label': 'Copy options', 'aria-haspopup': 'menu', onclick: (e: MouseEvent) => this.openCopyMenu(e.currentTarget as HTMLElement) }, icon('chevron', 14)),
@@ -513,8 +545,8 @@ export class Controller {
         sec('Element tool'),
         row('Shift+click', 'Add / remove an element in a group'), row('Enter', 'Comment on the group'), row('Edge hover', 'Insert between elements'),
         sec('Review'),
-        row('P', 'Page note (about this page as a whole)'), row('L', 'Item list'), row('Shift+C', 'Copy Markdown'), row('Shift+N', 'Copy new / changed only'), row('Shift+S', 'Send to your agent (with instructions)'), row('V', 'Viewport presets'), row('?', 'This help'),
-        row('Ctrl+Enter', 'Save a popover'), row('Esc', 'Close / cancel → tool off → exit'), row('M', 'Preview edits in the page: markup → clean → off'), row('O', 'Open / collapse all long proposed texts'), row('Right-click', 'Cancel, like Esc (while picking or a popover is open)'), row('Alt+Shift+R', 'Toggle review mode'),
+        row('P', 'Page note (about this page as a whole)'), row('L', 'Item list'), row('Shift+C', 'Copy Markdown'), row('Shift+N', 'Copy new / changed only'), row('Shift+S', 'Send to your agent (with instructions)'), row('S', 'Save thread drafts to the site (Copy and Send do it too)'), row('V', 'Viewport presets'), row('?', 'This help'),
+        row('Ctrl+Enter', 'Save a comment, start a thread, reply, send'), row('Esc', 'Close / cancel → tool off → exit'), row('M', 'Preview edits in the page: markup → clean → off'), row('O', 'Open / collapse all long proposed texts'), row('Right-click', 'Cancel, like Esc (while picking or a popover is open)'), row('Alt+Shift+R', 'Toggle review mode'),
       ),
       h('button', { class: 'guide', text: 'Open the full guide ↗', onclick: (e: MouseEvent) => { e.stopPropagation(); void sendToBackground({ type: 'help' }).catch(() => {}); } }),
     );
@@ -745,6 +777,11 @@ export class Controller {
       e.stopImmediatePropagation();
       return this.escape(e);
     }
+    // Ctrl+Enter presses an open card's main button wherever the focus is (inside the card, its own handler does).
+    if (isSubmitKey(e) && !this.fromUi(e)) {
+      const card = this.popover.isOpen ? () => this.popover.save() : this.sendPanel.isOpen ? () => this.sendPanel.submit() : this.threads?.isDirty() ? () => this.threads?.submit() : null;
+      if (card) { e.preventDefault(); e.stopImmediatePropagation(); card(); return; }
+    }
     if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e) || this.popover.isOpen || this.sendPanel.isOpen) return;
     // Our shadow root is closed, so composedPath() stops at the host: ask the root what has focus.
     if (this.fromUi(e) && this.root.activeElement?.matches('textarea, input')) return;
@@ -821,6 +858,7 @@ export class Controller {
       case 'C': void this.exportAs(this.copyFormat, 'copy'); return true;
       case 'N': void this.exportAs(this.copyFormat, 'copy', true); return true;
       case 'S': this.openSend(); return true;
+      case 's': if (!this.savable().length) return false; void this.saveThreads(); return true;
       case 'm': this.cyclePreview(); return true;
       case 'o': this.renderer.setNotesOpen(this.renderer.openNotes === 0); return true;
       case 'v': this.openViewportMenu(this.toolbar.querySelector('.more') as HTMLElement); return true;
@@ -1345,7 +1383,7 @@ export class Controller {
           done();
           this.commentAs = ctx.mode === 'item' ? 'item' : 'thread';
           if (ctx.mode === 'item') { this.addItem('comment', target, anchor, { comment: v.comment.trim(), tags: ctx.tags }); return; }
-          void this.startThread(target.quote, v.comment.trim(), ctx.tags, () => this.addItem('comment', target, anchor, { comment: v.comment.trim(), tags: ctx.tags }));
+          this.threads?.add(target.quote, v.comment.trim(), tagList(ctx.tags));
         },
       });
     } else {
@@ -1359,11 +1397,102 @@ export class Controller {
     }
   }
 
-  /** Post a new thread; if the site refuses, say why and offer to keep it as a review note instead. */
-  private async startThread(quote: TextQuote, text: string, tags: Tags, keepAsItem: () => void) {
-    const t = [tags.question && 'question', tags.priority].filter((x): x is string => !!x);
-    const err = await this.threads!.add(quote, text, t.length ? t : undefined);
-    if (err) this.toast(err, [['Keep as a review note', keepAsItem]], 15000);
+  /** Change, delete or turn a drafted new thread into a review note. */
+  private editDraft(a: PendingThreadAction) {
+    const range = this.threads?.draftRange(a.key ?? '') ?? null;
+    this.threads?.close();
+    if (range) {
+      const r = anchorRect({ range });
+      if (r && (r.top < 60 || r.bottom > innerHeight - 60)) range.startContainer.parentElement?.scrollIntoView({ block: 'center' });
+      this.renderer.setPending(range);
+    }
+    const done = () => { this.renderer.setPending(null); this.editingAnchor = null; };
+    this.editingAnchor = range ? () => anchorRect({ range }) : null;
+    const field: Field = { key: 'comment', label: 'Comment', value: a.text, required: true };
+    const remove = () => { this.session.threadActions = (this.session.threadActions ?? []).filter((x) => x !== a); };
+    this.popover.open({
+      title: 'Thread draft',
+      subtitle: 'not on the site yet',
+      quote: quoted(a.quote ?? '', 140),
+      anchor: range ? anchorRect({ range }) : null,
+      tags: { question: a.tags?.includes('question') || undefined, priority: a.tags?.includes('must') ? 'must' : a.tags?.includes('nice') ? 'nice' : undefined },
+      modes: [
+        { key: 'thread', label: 'Thread', title: 'Thread draft', saveLabel: 'Keep draft', fields: [field] },
+        { key: 'item', label: 'Review note', title: 'Make it a review note', saveLabel: 'Save note', fields: [field] },
+      ],
+      onCancel: done,
+      onDelete: () => { done(); remove(); this.touch(); },
+      onSave: (v, ctx) => {
+        done();
+        const text = v.comment.trim();
+        if (ctx.mode === 'item') {
+          if (!this.noteFromDraft(a, text, ctx.tags)) this.toast('That passage is not on the page any more, so it stays a thread draft');
+          return;
+        }
+        Object.assign(a, { text, tags: tagList(ctx.tags), error: undefined });
+        this.touch();
+      },
+    });
+  }
+
+  /** Keep a drafted new thread in this review instead: an ordinary comment on its passage. */
+  private noteFromDraft(a: PendingThreadAction, text: string, tags: Tags): boolean {
+    invalidateTextIndex();
+    this.threads?.relocate();
+    const range = this.threads?.draftRange(a.key ?? '');
+    if (!range) return false;
+    const { start, end } = rangeOffsets(range, true);
+    this.session.threadActions = (this.session.threadActions ?? []).filter((x) => x !== a);
+    this.addItem('comment', textTarget(start, end), { range, start }, { comment: text, tags });
+    return true;
+  }
+
+  /** Thread actions not handed over yet; `savable`: those the site can take. */
+  private drafts() { return (this.session.threadActions ?? []).filter(isDraft); }
+  private savable() { return this.drafts().filter((a) => a.endpoint); }
+
+  /**
+   * Hand the review over: write the thread drafts to the site first, so that what the agent gets
+   * points at threads it can read, then copy, download or send. The site's live reload waits until
+   * all of it is done; the page may then reload, so say the result (`note`) again after that.
+   */
+  private async handOff(then?: (saved: FlushResult) => Promise<string | void>) {
+    this.draftToast?.remove();
+    this.holds++;
+    this.updateBusy();
+    let rebuild = false, note: string | void = undefined;
+    const back = () => sendToBackground({ type: 'resume', session: this.session.id, thread: this.threads?.openThread ?? undefined, note: note || undefined }).catch(() => {});
+    try {
+      if (this.savable().length) await back(); // (a site that doesn't wait reloads after the first write)
+      const saved = (await this.threads?.flush()) ?? { written: 0, failed: [], rebuild: false, others: [] };
+      rebuild = saved.rebuild;
+      note = await then?.(saved);
+      if (rebuild) await back();
+      else if (saved.written || saved.failed.length) await sendToBackground({ type: 'resume', cancel: true }).catch(() => {});
+    } finally {
+      this.flushSave();
+      this.holds--;
+      this.updateBusy();
+    }
+  }
+
+  private saving = false;
+
+  /** Save: write the thread drafts to the site, without copying or sending anything. */
+  private async saveThreads() {
+    if (this.saving || !this.savable().length) return;
+    this.saving = true;
+    try {
+      await this.handOff(async ({ written, failed }) => {
+        const msg = [written && `Saved ${written} thread change${written === 1 ? '' : 's'} to the site`,
+          failed.length && `${failed.length} kept as draft${failed.length === 1 ? '' : 's'}: ${failed[0].error}`].filter(Boolean).join('. ');
+        const refused = failed.filter((a) => a.op === 'add');
+        this.toast(msg, refused.length ? [[refused.length === 1 ? 'Keep as a review note' : 'Keep them as review notes', () => {
+          for (const a of refused) this.noteFromDraft(a, a.text ?? '', { question: a.tags?.includes('question') || undefined, priority: a.tags?.includes('must') ? 'must' : a.tags?.includes('nice') ? 'nice' : undefined });
+        }]] : [], failed.length ? 15000 : 3500);
+        return msg;
+      });
+    } finally { this.saving = false; }
   }
 
   private addThreadAction(a: PendingThreadAction) {
@@ -1371,7 +1500,13 @@ export class Controller {
     this.restoreToast?.remove();
     this.restoreToast = null;
     this.touch(false);
+    this.draftToast?.remove(); // one at a time, and gone once the drafts are handed over
+    this.draftToast = a.endpoint
+      ? this.toast('Draft kept in this review. Save, Copy or Send writes it to the site.', [['Save now', () => void this.saveThreads()]], 5000)
+      : this.toast('Kept with your review: it goes to the agent with your next Copy or Send');
   }
+
+  private draftToast: HTMLElement | null = null;
 
   /** A point in the text: insert text there, or comment on the spot (new paragraph here, …). */
   private openPoint(at: number, mode: 'insert' | 'comment') {
@@ -1642,6 +1777,7 @@ export class Controller {
     this.anchors.clear();
     this.refs.clear();
     clearTimeout(this.saveTimer);
+    this.savedId = '';
     void clearSlot(ORIGIN);
     this.refresh();
     this.toast('Review cleared');
@@ -1760,10 +1896,9 @@ export class Controller {
 
   private async offerRestore() {
     const slot = await loadSlot(ORIGIN);
-    if (!this.on || !slot || !slot.items.length || this.session.items.length) return;
-    const n = slot.items.length;
+    if (!this.on || !hasContent(slot) || hasContent(this.session)) return;
     const status = slot.exportedAt ? 'exported ✓' : 'not exported';
-    this.restoreToast = this.toast(`Restore previous review (${n} item${n === 1 ? '' : 's'} · ${status})?`, [['Restore', () => this.restore(slot)]], 20000);
+    this.restoreToast = this.toast(`Restore previous review (${contents(slot)} · ${status})?`, [['Restore', () => this.restore(slot)]], 20000);
   }
 
   /**
@@ -1773,13 +1908,13 @@ export class Controller {
   private async restorePrevious() {
     this.flushSave();
     const slot = await loadSlot(ORIGIN);
-    const pick = slot && slot.id !== this.session.id && slot.items.length ? slot : await loadPrev(ORIGIN);
-    if (!pick || pick.id === this.session.id || !pick.items.length) { this.toast('No earlier review saved for this site'); return; }
-    const kept = this.session.items.length;
+    const pick = slot && slot.id !== this.session.id && hasContent(slot) ? slot : await loadPrev(ORIGIN);
+    if (!pick || pick.id === this.session.id || !hasContent(pick)) { this.toast('No earlier review saved for this site'); return; }
+    const kept = hasContent(this.session) ? contents(this.session) : '';
     this.restoreToast?.remove();
     this.restore(pick);
     this.touch(false);
-    if (kept) this.toast(`The review you had open (${kept} item${kept === 1 ? '' : 's'}) is kept: ⋯ → Restore a previous review swaps back.`, [], 6000);
+    if (kept) this.toast(`The review you had open (${kept}) is kept: ⋯ → Restore a previous review swaps back.`, [], 6000);
   }
 
   private restore(slot: Session, quiet = false) {
@@ -1796,7 +1931,7 @@ export class Controller {
     const other = slot.items.filter((i) => i.page.url !== currentPage().url).length;
     const notes = [missing && `${missing} not found on this page`, other && `${other} on other pages`].filter(Boolean).join(', ');
     if (quiet) return;
-    this.toast(`Restored ${slot.items.length} item${slot.items.length === 1 ? '' : 's'}${notes ? ` (${notes})` : ''}`);
+    this.toast(`Restored ${contents(slot)}${notes ? ` (${notes})` : ''}`);
     if (missing || other) this.toggleDrawer(true);
   }
 
@@ -1809,6 +1944,8 @@ export class Controller {
     this.saveTimer = window.setTimeout(() => this.flushSave(), 200);
   }
 
+  private savedId = '';
+
   private flushSave() {
     clearTimeout(this.saveTimer);
     this.saveTimer = 0;
@@ -1816,7 +1953,8 @@ export class Controller {
     // the reviewer keep editing a review that is no longer saved.
     if (!extensionAlive()) { if (this.on) this.extensionGone(); return; }
     // Only a session with items replaces the slot (design §8).
-    if (this.session.items.length || this.session.threadActions?.length) void saveSlot(this.session);
+    // (Once saved it stays saved, also when its last draft has gone to the site: the slot must not bring it back.)
+    if (this.session.items.length || this.session.threadActions?.length || this.savedId === this.session.id) { this.savedId = this.session.id; void saveSlot(this.session); }
   }
 
   private refresh() {
@@ -1824,10 +1962,13 @@ export class Controller {
     this.renderer.update(this.session.items, this.anchors, this.refs);
     const th = this.threads;
     if (th?.active) th.relocate();
-    const threads = th?.active && (th.doc || th.error) ? { doc: th.doc?.doc ?? '', rows: th.rows(), error: th.error || undefined } : null;
+    const threads = th?.active && (th.doc || th.error) ? { doc: th.doc?.doc ?? '', rows: th.rows(), error: th.error || undefined, savable: this.savable().length } : null;
     this.drawer.render({ session: this.session, items, currentUrl: currentPage().url, orphaned: this.orphaned(), threads });
     const count = this.toolbar.querySelector('.count');
     if (count) count.textContent = String(this.session.items.length);
+    const save = this.toolbar.querySelector('.save-threads'), drafts = this.savable().length;
+    save?.classList.toggle('shown', drafts > 0);
+    save?.querySelector('.lbl')?.replaceChildren(`Save ${drafts}`);
     if (this.editor?.active) this.editor.render();
     void sendToBackground({ type: 'state', on: true, count: this.session.items.length }).catch(() => {});
   }
@@ -1835,23 +1976,28 @@ export class Controller {
   // ---------------------------------------------------------------- export
 
   private async exportAs(format: ExportFormat, dest: 'copy' | 'download', onlyNew = false) {
+    await this.handOff((saved) => this.writeExport(format, dest, onlyNew, saved));
+  }
+
+  private async writeExport(format: ExportFormat, dest: 'copy' | 'download', onlyNew: boolean, saved: FlushResult): Promise<string | undefined> {
     const nowDate = new Date();
     const only = onlyNew ? new Set(this.session.items.filter(isNew).map((i) => i.id)) : undefined;
     const newActions = (this.session.threadActions ?? []).filter((a) => !a.exportedAt).length;
-    if (only && !only.size && !newActions) { this.toast('Nothing new since the last export'); return; }
-    const opts = { now: nowDate.toISOString(), order: this.documentOrder(), orphaned: this.orphaned(), only, threads: this.threadSummaries() };
+    if (only && !only.size && !newActions && !saved.written) { this.toast('Nothing new since the last export'); return; }
+    const opts = { now: nowDate.toISOString(), order: this.documentOrder(), orphaned: this.orphaned(), only, threads: this.threadSummaries(saved.others) };
     const text = format === 'md' ? toMarkdown(this.session, opts) : format === 'txt' ? toPlainText(this.session, opts) : toJSON(this.session, opts);
     const n = only ? only.size : this.session.items.length;
-    const what = `${format === 'txt' ? 'plain text' : FORMAT_LABEL[format]} · ${n}${only ? ' new' : ''} item${n === 1 ? '' : 's'}`;
+    const what = `${format === 'txt' ? 'plain text' : FORMAT_LABEL[format]} · ${n}${only ? ' new' : ''} item${n === 1 ? '' : 's'}${threadsNote(saved)}`;
     let ok = false;
+    let note = '';
     if (dest === 'copy') {
       ok = await this.copy(text);
-      this.toast(ok ? `Copied ${what}` : 'Copy failed: the page blocked clipboard access. Try Download instead.');
+      this.toast(note = ok ? `Copied ${what}` : 'Copy failed: the page blocked clipboard access. Try Download instead.');
     } else {
       const filename = exportFilename(this.session.origin, format, nowDate, only ? '-new' : '');
       const res = await sendToBackground<DownloadResult>({ type: 'download', filename, content: text, mime: MIME[format] }).catch((e) => ({ ok: false, error: String(e) }) as DownloadResult);
       ok = res.ok;
-      this.toast(ok ? `Downloaded ${filename}` : `Download failed: ${res.error ?? 'unknown error'}`);
+      this.toast(note = ok ? `Downloaded ${filename}${threadsNote(saved)}` : `Download failed: ${res.error ?? 'unknown error'}`);
     }
     if (ok) {
       // Export never clears the session; it only records when it happened (design §5.7).
@@ -1860,11 +2006,12 @@ export class Controller {
       for (const a of this.session.threadActions ?? []) a.exportedAt ??= opts.now;
       this.touch();
     }
+    return note;
   }
 
-  private threadSummaries() {
+  private threadSummaries(others: ThreadsSummary[] = []) {
     const s = this.threads?.summary();
-    return s ? [s] : undefined;
+    return s || others.length ? [...(s ? [s] : []), ...others] : undefined;
   }
 
   // ---------------------------------------------------------------- send to agent (design §14)
@@ -1877,11 +2024,22 @@ export class Controller {
   }
 
   private async sendToAgent(req: SendRequest): Promise<string | null> {
+    // Instructions alone leave the review, its thread drafts included, where it is.
+    if (req.scope === 'none') return this.deliver(req, { written: 0, failed: [], rebuild: false, others: [] });
+    let err: string | null = null;
+    await this.handOff(async (saved) => {
+      err = await this.deliver(req, saved);
+      return err ? `Not sent: ${err}` : `Sent${threadsNote(saved)}`;
+    });
+    return err;
+  }
+
+  private async deliver(req: SendRequest, saved: FlushResult): Promise<string | null> {
     const page = currentPage();
     const only = req.scope === 'new' ? new Set(this.session.items.filter(isNew).map((i) => i.id)) : undefined;
     const actions = (this.session.threadActions ?? []).filter((a) => !only || !a.exportedAt).length;
-    const withReview = req.scope !== 'none' && ((only ? only.size : this.session.items.length) > 0 || actions > 0);
-    const opts = { now: new Date().toISOString(), order: this.documentOrder(), orphaned: this.orphaned(), only, threads: this.threadSummaries() };
+    const withReview = req.scope !== 'none' && ((only ? only.size : this.session.items.length) > 0 || actions > 0 || saved.written > 0 || (!only && (this.threads?.summary()?.waitingAgent ?? 0) > 0));
+    const opts = { now: new Date().toISOString(), order: this.documentOrder(), orphaned: this.orphaned(), only, threads: this.threadSummaries(saved.others) };
     const prompt = composePrompt({ instructions: req.instructions, review: withReview ? toMarkdown(this.session, opts) : '', url: page.url, title: page.title });
     if (!prompt) return 'Nothing to send.';
     const res = await sendToBackground<BridgeResult<BridgeJob>>({
@@ -1896,7 +2054,7 @@ export class Controller {
       for (const a of this.session.threadActions ?? []) a.exportedAt ??= opts.now;
       this.touch();
     }
-    this.toast(`Sent to ${res.data.where ?? req.target.label}`, [], 5000);
+    this.toast(`Sent to ${res.data.where ?? req.target.label}${threadsNote(saved)}`, [], 5000);
     return null;
   }
 

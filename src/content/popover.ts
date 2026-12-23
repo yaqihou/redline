@@ -5,7 +5,7 @@
 // - enterSaves: Enter saves (Shift+Enter = newline), for note-only popovers
 
 import type { Tags } from '../core/types';
-import { h } from './dom';
+import { h, isMac, isSubmitKey, withKey } from './dom';
 
 export interface Field {
   key: string;
@@ -84,7 +84,6 @@ export class Popover {
     this.spec = spec;
     this.mode = spec.modes ? (spec.mode ?? spec.modes[0].key) : undefined;
     this.tags = { ...(spec.tags ?? {}) };
-    const isMac = /Mac/.test(navigator.platform);
     this.fieldsBox = h('div', { class: 'fields' });
     const titleEl = h('span', { class: 'ptitle-text', text: spec.title });
     this.el = h('div', { class: 'popover rl', role: 'dialog' },
@@ -96,9 +95,11 @@ export class Popover {
         spec.tags ? this.tagRow() : h('span', { class: 'tags' }),
         spec.onDelete ? h('button', { class: 'btn ghost danger', text: 'Delete', title: 'Delete this item', onclick: () => { const d = spec.onDelete!; this.close(false); d(); } }) : null,
         h('button', { class: 'btn ghost', text: 'Cancel', title: 'Esc', onclick: () => this.cancel() }),
-        h('button', { class: 'btn primary save', text: this.saveLabel(), title: spec.enterSaves ? 'Enter' : `${isMac ? '⌘' : 'Ctrl'}+Enter`, onclick: () => this.save() }),
+        h('button', { class: 'btn primary save', title: spec.enterSaves ? 'Enter' : `${isMac ? '⌘' : 'Ctrl'}+Enter`, onclick: () => this.save() }, ...withKey(this.saveLabel(), spec.enterSaves)),
       ),
     );
+    // Anywhere in the card, not only in the text box (a chip or a tab may have the focus).
+    this.el.addEventListener('keydown', (e) => { if (isSubmitKey(e)) { e.preventDefault(); e.stopPropagation(); this.save(); } });
     this.root.append(this.el);
     this.renderFields();
     this.el.classList.toggle('wide', (spec.modes?.length ?? 0) > 3);
@@ -122,7 +123,7 @@ export class Popover {
         bar.querySelectorAll('.mode').forEach((x) => x.classList.toggle('on', (x as HTMLElement).dataset.mode === m.key));
         if (m.title) titleEl.textContent = m.title;
         this.renderFields(keep);
-        this.el?.querySelector('.save')?.replaceChildren(this.saveLabel());
+        this.el?.querySelector('.save')?.replaceChildren(...withKey(this.saveLabel(), this.spec?.enterSaves));
       });
       bar.append(b);
     }
@@ -138,7 +139,7 @@ export class Popover {
       const ta = h('textarea', { placeholder: f.placeholder ?? '', value: keep?.get(f.key) ?? f.value ?? '', 'data-key': f.key });
       if (f.rows) ta.rows = f.rows;
       ta.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || (spec.enterSaves && !e.shiftKey))) { e.preventDefault(); this.save(); }
+        if (e.key === 'Enter' && spec.enterSaves && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.isComposing) { e.preventDefault(); this.save(); }
       });
       this.inputs.set(f.key, ta);
       this.initial.set(f.key, f.value ?? '');

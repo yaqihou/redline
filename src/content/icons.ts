@@ -22,6 +22,7 @@ const PATHS = {
   edit: 'M14 5l5 5-10 10H4v-5z',
   collapse: 'M9 6l6 6-6 6',
   minimize: 'M6 12h12',
+  save: 'M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14',
   caret: 'M9 4h6M9 20h6M12 4v16',
   chevron: 'M7 14.5l5-5 5 5',
   send: 'M21 3 10 14M21 3l-7 18-4-7-7-4z',

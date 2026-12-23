@@ -108,6 +108,8 @@ textarea { font: inherit; color: #1f2328; }
 @keyframes rl-blink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
 .edit-sel { position: fixed; background: rgba(47, 111, 235, .22); pointer-events: none; }
 .ime { position: fixed; left: 0; top: 0; width: 2px; height: 1.2em; padding: 0; margin: 0; border: 0; outline: 0; resize: none; overflow: hidden; opacity: 0; pointer-events: none; font-size: 16px; caret-color: transparent; }
+.tb.save-threads { display: none; color: #0e7490; font-weight: 600; }
+.tb.save-threads.shown { display: inline-flex; }
 .tb.preview.on { background: #dafbe1; color: #1a7f37; font-weight: 600; }
 .tb.exit { color: #9ca3af; }
 /* Split button (Copy ▴): one control with a main part and a menu part, a hairline between them. */
@@ -162,6 +164,7 @@ textarea { font: inherit; color: #1f2328; }
 .btn.primary { background: #1f2328; color: #fff; font-weight: 500; }
 .btn.primary:hover { background: #000; }
 .btn.danger { color: #c21b2b; }
+.btn .key { margin-left: 7px; font: 500 10.5px/1 system-ui, sans-serif; opacity: .65; }
 
 /* Drawer */
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 360px; z-index: 4; background: #fff; display: flex; flex-direction: column; box-shadow: 0 0 0 1px rgba(15,23,42,.06), -12px 0 32px rgba(15,23,42,.08); transform: translateX(100%); transition: transform .18s ease; }
@@ -231,6 +234,8 @@ textarea { font: inherit; color: #1f2328; }
 .tbadge:focus-visible { outline: 2px solid #0e7490; outline-offset: 2px; }
 .tbadge.yours { background: #0e7490; color: #fff; box-shadow: 0 1px 3px rgba(14,116,144,.35); }
 .tbadge.yours::after { content: ''; width: 6px; height: 6px; margin-left: 1px; border-radius: 50%; background: #f5a524; box-shadow: 0 0 0 1.5px #fff; }
+.tbadge.draft { background: #fff; box-shadow: none; outline: 1.5px dashed #0e7490; outline-offset: -1.5px; }
+.tbadge.draft:hover, .tbadge.draft.on { background: #0e7490; }
 .tbadge.resolved { color: #6b7280; background: #f3f4f6; box-shadow: inset 0 0 0 1px #d1d5db; }
 .threadp { width: 340px; max-height: calc(100vh - 16px); display: flex; flex-direction: column; }
 .threadp .ptitle { align-items: center; }
@@ -245,6 +250,9 @@ textarea { font: inherit; color: #1f2328; }
 .tmeta { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; color: #6b7280; }
 .tmeta b { color: #1f2328; font-weight: 600; }
 .tmeta time { margin-left: auto; }
+.tacts { margin-left: auto; display: flex; gap: 8px; }
+.tacts button { font-size: 11.5px; color: #0e7490; padding: 0; }
+.tacts button:hover { text-decoration: underline; }
 .ttext { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
 .taction { font-size: 11.5px; color: #6b7280; font-style: italic; margin-top: 2px; }
 .tflag { font-size: 11.5px; color: #b45309; margin: 0 0 6px; }
@@ -254,11 +262,16 @@ textarea { font: inherit; color: #1f2328; }
 .tstatus:empty { display: none; }
 .threads-sec { margin: 10px 0 4px; }
 .threads-sec .pagehead { display: flex; gap: 6px; align-items: baseline; }
+.tsave { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; padding: 5px 5px 5px 10px; border-radius: 8px; background: #eef8fa; color: #0e7490; font-size: 12px; }
+.tsave span { flex: 1; }
+.tsave .btn { padding: 4px 10px; background: #0e7490; color: #fff; font-size: 12px; }
+.tsave .btn:hover { background: #155e75; }
 .threads-sec .terr { font-size: 11.5px; color: #b45309; }
 .item .n.thread { gap: 2px; padding: 0 6px 0 5px; min-width: 0; height: 18px; border-radius: 999px; color: #0e7490; background: #eef8fa; box-shadow: inset 0 0 0 1px rgba(14,116,144,.38); font-size: 10.5px; }
 .item .n.thread .ic { stroke-width: 2; }
 .item .n.thread.yours { color: #fff; background: #0e7490; box-shadow: none; }
 .item .n.thread.yours::after { content: ''; width: 5px; height: 5px; margin-left: 1px; border-radius: 50%; background: #f5a524; }
+.item .n.thread.draft { background: #fff; box-shadow: none; outline: 1.5px dashed #0e7490; outline-offset: -1.5px; }
 .item .n.thread.resolved { color: #6b7280; background: #f3f4f6; box-shadow: inset 0 0 0 1px #d1d5db; }
 .item.resolved .what { color: #9ca3af; }
 

@@ -7,6 +7,9 @@
 
 import type { Session } from '../core/types';
 
+/** Something worth restoring: items, or thread drafts not handed over yet. */
+export const hasContent = (s: Session | null | undefined): s is Session => !!s && (!!s.items?.length || !!s.threadActions?.some((a) => !a.exportedAt));
+
 const key = (origin: string) => `redline:slot:${origin}`;
 const prevKey = (origin: string) => `redline:prev:${origin}`;
 
@@ -34,7 +37,7 @@ export async function saveSlot(session: Session): Promise<void> {
     const k = key(session.origin);
     const old = (await chrome.storage.local.get(k))[k] as Session | undefined;
     const put: Record<string, Session> = { [k]: session };
-    if (old && old.id !== session.id && old.items?.length) put[prevKey(session.origin)] = old;
+    if (old && old.id !== session.id && hasContent(old)) put[prevKey(session.origin)] = old;
     await chrome.storage.local.set(put);
   } catch (e) {
     console.warn('[redline] could not save session', e);

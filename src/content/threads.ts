@@ -1,17 +1,18 @@
 // Review threads on the page (docs/review-threads.md §6.2): find the page's thread endpoint,
 // highlight each open thread's passage with a numbered comment badge, and open a thread card to read,
-// reply, resolve or reopen. Writes go to the site's own endpoint (same origin, loopback); when
-// it can't take them, they are kept with the review as pending actions for the export (§6.3).
+// reply, resolve or reopen. What the person does is a draft, kept with the review, until they save,
+// copy or send; then it is written to the site's own endpoint (same origin, loopback). What the
+// site can't take goes out with the export as text (§6.3).
 
 import { findQuote } from '../core/text-quote';
 import {
-  endpointFor, parseThreadResponse, parseThreadsDoc, sortThreads, summarize, threadNumber, waitingOn,
+  alreadyRecorded, endpointFor, isDraft, parseThreadResponse, parseThreadsDoc, sortThreads, summarize, threadNumber, waitingOn,
   type PendingThreadAction, type Thread, type ThreadsDoc, type ThreadsSummary,
 } from '../core/threads';
 import type { TextQuote } from '../core/types';
 import { offsetsToRange } from '../core/text-index';
 import { textIndex } from './anchors';
-import { h } from './dom';
+import { h, isSubmitKey, withKey } from './dom';
 import { icon } from './icons';
 import { rangeRects } from './renderer';
 
@@ -24,11 +25,10 @@ export interface ThreadsHost {
   /** Pending thread actions kept with the review (§6.3). */
   pending(): PendingThreadAction[];
   addPending(a: PendingThreadAction): void;
-  /** A write is about to change the site's source: the page may reload, so save and arrange to come back. */
-  beforeReload(thread?: string): void;
-  /** The write did not reload the page after all. */
-  noReload(): void;
-  toast(msg: string, actions?: Array<[string, () => void]>, ms?: number): void;
+  setPending(a: PendingThreadAction, change: Partial<PendingThreadAction>): void;
+  removePending(a: PendingThreadAction): void;
+  /** Open a drafted new thread to change or delete it. */
+  editDraft(a: PendingThreadAction): void;
   drawerOpen(): boolean;
   /** Where the free page area ends on the right (the review list, when open, covers the rest). */
   rightEdge(): number;
@@ -46,7 +46,22 @@ export interface ThreadRow {
   last?: string;
   count: number;
   found: boolean;
+  /** Actions on it that the site hasn't recorded. */
   pending: number;
+  /** ...of which drafts, not handed over yet. */
+  drafts: number;
+  /** A drafted new thread's key (it has no id yet). */
+  key?: string;
+  error?: string;
+}
+
+export interface FlushResult {
+  written: number;
+  failed: PendingThreadAction[];
+  /** A write changed this page's source: the site will reload it. */
+  rebuild: boolean;
+  /** Threads written to other pages of this site: the export points at them too. */
+  others: ThreadsSummary[];
 }
 
 type Op = 'add' | 'reply' | 'resolve' | 'reopen';
@@ -75,6 +90,7 @@ export class ThreadsView {
   doc: ThreadsDoc | null = null;
   error = '';
   private etag = '';
+  /** Passages by thread id, and by key for drafted new threads. */
   private ranges = new Map<string, Range>();
   private layer: HTMLElement;
   private badges = new Map<string, HTMLElement>();
@@ -83,7 +99,6 @@ export class ThreadsView {
   private openId: string | null = null;
   private raf = 0;
   private poll = 0;
-  private busy = false;
   private announced = false;
   private readonly hl = typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined';
 
@@ -174,8 +189,21 @@ export class ThreadsView {
       }
       if (r) this.ranges.set(t.id, r);
     }
+    for (const a of this.newDrafts()) {
+      const m = findQuote(ix.text, { exact: (a.quote ?? '').replace(/\s+/g, ' ').trim(), prefix: a.prefix ?? '', suffix: a.suffix ?? '' });
+      const r = m && offsetsToRange(ix, m.start, m.end);
+      if (r) this.ranges.set(a.key!, r);
+    }
     this.paint();
   }
+
+  /** New threads of this page that are still drafts. */
+  private newDrafts() {
+    return this.host.pending().filter((a) => a.op === 'add' && a.key && isDraft(a) && a.doc === this.doc?.doc);
+  }
+
+  /** Where a drafted new thread's passage is on the page, if it is still there. */
+  draftRange(key: string): Range | null { return this.ranges.get(key) ?? null; }
 
   private thread(id: string) { return this.doc?.threads.find((t) => t.id === id); }
 
@@ -184,21 +212,25 @@ export class ThreadsView {
     const pend = this.host.pending().filter((a) => a.doc === this.doc!.doc);
     const rows: ThreadRow[] = sortThreads(this.doc.threads).map((t) => {
       const last = t.messages[t.messages.length - 1];
+      const mine = pend.filter((a) => a.id === t.id);
+      const draft = mine.filter(isDraft).pop();
       return {
-        id: t.id, n: threadNumber(t.id), quote: t.quote, status: t.status, waiting: waitingOn(t),
-        last: last ? `${this.who(last)}: ${last.text || (last.action === 'resolve' ? 'resolved' : last.action === 'reopen' ? 'reopened' : '')}` : undefined,
-        count: t.messages.length, found: !t.quote || this.ranges.has(t.id), pending: pend.filter((a) => a.id === t.id).length,
+        id: t.id, n: threadNumber(t.id), quote: t.quote, status: t.status,
+        waiting: mine.length && t.status === 'open' ? 'agent' : waitingOn(t), // answered, if only in a draft
+        last: draft ? `you: ${draft.text || (draft.op === 'resolve' ? 'resolve' : 'reopen')}` : last ? `${this.who(last)}: ${last.text || (last.action === 'resolve' ? 'resolved' : last.action === 'reopen' ? 'reopened' : '')}` : undefined,
+        count: t.messages.length, found: !t.quote || this.ranges.has(t.id), pending: mine.length, drafts: mine.filter(isDraft).length,
+        error: mine.find((a) => a.error)?.error,
       };
     });
-    // New threads waiting for the export (no id yet).
+    // New threads the site hasn't recorded (no id yet).
     for (const a of pend.filter((x) => x.op === 'add')) {
-      rows.push({ id: '', n: '+', quote: a.quote, status: 'open', waiting: 'agent', last: `you: ${a.text ?? ''}`, count: 1, found: true, pending: 1 });
+      rows.push({ id: '', n: '+', quote: a.quote, status: 'open', waiting: 'agent', last: `you: ${a.text ?? ''}`, count: 1, found: !isDraft(a) || !a.key || this.ranges.has(a.key), pending: 1, drafts: isDraft(a) ? 1 : 0, key: isDraft(a) ? a.key : undefined, error: a.error });
     }
     return rows;
   }
 
   summary(): ThreadsSummary | null {
-    return this.doc ? summarize(this.doc, location.origin + location.pathname + location.search) : null;
+    return this.doc ? summarize(this.doc, this.pageUrl()) : null;
   }
 
   private who(m: { author: string; kind: string }): string {
@@ -215,7 +247,7 @@ export class ThreadsView {
   private paint() {
     if (this.hl) {
       const open = this.doc?.threads.filter((t) => t.status === 'open' && t.id !== this.openId) ?? [];
-      const ranges = open.map((t) => this.ranges.get(t.id)).filter((r): r is Range => !!r);
+      const ranges = [...open.map((t) => t.id), ...this.newDrafts().map((a) => a.key!)].map((k) => this.ranges.get(k)).filter((r): r is Range => !!r);
       if (ranges.length) CSS.highlights.set('rl-thread', new Highlight(...ranges)); else CSS.highlights.delete('rl-thread');
       const active = this.openId ? this.ranges.get(this.openId) : undefined;
       if (active) CSS.highlights.set('rl-thread-active', new Highlight(active)); else CSS.highlights.delete('rl-thread-active');
@@ -224,7 +256,7 @@ export class ThreadsView {
   }
 
   /**
-   * One badge per open thread: a comment pill with its number. It goes in the margin to the right
+   * One badge per open thread or drafted one: a comment pill with its number. It goes in the margin to the right
    * of the passage's paragraph, level with the passage's last line, so it never covers page text
    * (badges on the same line queue up side by side). Without room in the margin it sits just
    * above the end of the passage.
@@ -232,31 +264,40 @@ export class ThreadsView {
   private paintBadges() {
     const seen = new Set<string>();
     const placed: Array<{ l: number; r: number; t: number }> = [];
+    const pend = this.host.pending().filter((a) => a.doc === this.doc?.doc);
+    const marks: Array<{ key: string; n: string; cls: string; label: string; open: () => void }> = [];
     for (const t of this.doc?.threads ?? []) {
       if (t.status !== 'open' && t.id !== this.openId) continue;
-      const r = this.ranges.get(t.id);
+      const n = threadNumber(t.id), w = waitingOn(t);
+      const drafted = pend.some((a) => a.id === t.id && isDraft(a));
+      marks.push({
+        key: t.id, n, open: () => this.open(t.id),
+        cls: `${t.status !== 'open' ? ' resolved' : drafted ? ' draft' : w === 'human' ? ' yours' : ''}${t.id === this.openId ? ' on' : ''}`,
+        label: `Thread ${n}${t.status !== 'open' ? ' (resolved)' : drafted ? ': your answer is a draft' : w === 'human' ? ': waiting on you' : ': waiting on the agent'}`,
+      });
+    }
+    for (const a of this.newDrafts()) marks.push({ key: a.key!, n: '+', cls: ' draft', label: 'New thread: a draft', open: () => this.host.editDraft(a) });
+    for (const m of marks) {
+      const r = this.ranges.get(m.key);
       const rects = r ? rangeRects(r) : [];
       if (!rects.length) continue;
       const last = rects[rects.length - 1];
-      seen.add(t.id);
-      let b = this.badges.get(t.id);
+      seen.add(m.key);
+      let b = this.badges.get(m.key);
       if (!b) {
-        const id = t.id;
+        const open = m.open;
         b = h('div', { class: 'tbadge', role: 'button', tabindex: '0' }, icon('comment', 12), h('span', { class: 'tnum' }));
         b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
-        b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); this.open(id); });
-        b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); this.open(id); } });
-        this.badges.set(t.id, b);
+        b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); open(); });
+        b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); open(); } });
+        this.badges.set(m.key, b);
         this.layer.append(b);
       }
-      const w = waitingOn(t);
-      const cls = `tbadge${t.status !== 'open' ? ' resolved' : w === 'human' ? ' yours' : ''}${t.id === this.openId ? ' on' : ''}`;
+      const cls = `tbadge${m.cls}`;
       if (b.className !== cls) b.className = cls;
-      const n = threadNumber(t.id);
       const num = b.querySelector('.tnum')!;
-      if (num.textContent !== n) num.textContent = n;
-      const label = `Thread ${n}${t.status !== 'open' ? ' (resolved)' : w === 'human' ? ': waiting on you' : ': waiting on the agent'}`;
-      if (b.title !== label) { b.title = label; b.setAttribute('aria-label', label); }
+      if (num.textContent !== m.n) num.textContent = m.n;
+      if (b.title !== m.label) { b.title = m.label; b.setAttribute('aria-label', m.label); }
       // Measure, then place: the paragraph's right edge, or above the passage's end.
       const bw = b.offsetWidth || 40, bh = b.offsetHeight || 20;
       const end = r!.endContainer.nodeType === 1 ? r!.endContainer as Element : r!.endContainer.parentElement;
@@ -313,28 +354,32 @@ export class ThreadsView {
     const ta = h('textarea', { placeholder: t.status === 'open' ? 'Reply…' : 'Note (optional)…', value: draft, rows: 3 });
     ta.setAttribute('aria-label', 'Reply');
     const act = (label: string, cls: string, op: Op, title = '') => {
-      const b = h('button', { class: `btn ${cls}`, text: label, title, 'data-op': op });
-      b.addEventListener('click', () => void this.act(op, id, ta, status));
+      const b = h('button', { class: `btn ${cls}`, title, 'data-op': op }, ...(cls.includes('save') ? withKey(label) : [label]));
+      b.addEventListener('click', () => this.act(op, id, ta, status));
       return b;
     };
     const resolveBtn = act('Resolve', 'ghost', 'resolve', 'Close the thread; the conversation is kept');
     const syncResolve = () => { resolveBtn.textContent = ta.value.trim() ? 'Reply and resolve' : 'Resolve'; };
     ta.addEventListener('input', syncResolve);
-    ta.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void this.act(t.status === 'open' ? 'reply' : 'reopen', id, ta, status); }
-    });
+    // A drafted resolve / reopen decides the thread's state: nothing to add until it is saved or deleted.
+    const closing = pend.find((a) => isDraft(a) && (a.op === 'resolve' || a.op === 'reopen'));
     const msgs = h('div', { class: 'tmsgs' }, ...t.messages.map((m) => h('div', { class: `tmsg ${m.kind}` },
       h('div', { class: 'tmeta' }, h('b', { text: this.who(m) }), m.kind === 'agent' ? h('span', { class: 'pill', text: 'agent' }) : null, h('time', { text: when(m.at), title: m.at })),
       m.text ? h('div', { class: 'ttext', text: m.text }) : null,
       m.action ? h('div', { class: 'taction', text: m.action === 'resolve' ? 'Resolved the thread' : 'Reopened the thread' }) : null,
     )),
     ...pend.map((a) => h('div', { class: 'tmsg human pending' },
-      h('div', { class: 'tmeta' }, h('b', { text: 'you' }), h('span', { class: 'pill', text: a.exportedAt ? 'sent to the agent' : 'not recorded yet' })),
+      h('div', { class: 'tmeta' }, h('b', { text: 'you' }), h('span', { class: 'pill', text: a.exportedAt ? 'sent to the agent' : a.endpoint ? 'draft' : 'not recorded yet' }),
+        isDraft(a) ? h('span', { class: 'tacts' },
+          a.text && !closing ? h('button', { text: 'Edit', title: 'Put it back in the box below', onclick: () => this.reopenDraft(a, id) }) : null,
+          h('button', { text: 'Delete', title: 'Delete this draft', onclick: () => { this.host.removePending(a); this.renderCard(id, true); this.paint(); this.host.changed(); } })) : null),
       a.text ? h('div', { class: 'ttext', text: a.text }) : null,
       a.op !== 'reply' ? h('div', { class: 'taction', text: a.op === 'resolve' ? 'Resolve' : 'Reopen' }) : null,
+      a.error ? h('div', { class: 'tflag', text: `Not saved: ${a.error}` }) : null,
     )));
     const flags = [
       !this.ranges.has(id) && t.quote ? 'Not found on this page: the passage may have been edited.' : '',
+      closing ? `The ${closing.op} is a draft: Save, Copy or Send writes it to the site. Delete it to change your mind.` : '',
       !doc.writable ? 'The site keeps these threads read-only here: what you write goes out with your next Copy or Send.' : '',
     ].filter(Boolean);
     this.card = h('div', { class: 'popover threadp rl', role: 'dialog', 'aria-label': `Thread ${threadNumber(id)}` },
@@ -346,19 +391,36 @@ export class ThreadsView {
       t.quote ? h('div', { class: 'quote', text: t.quote }) : h('div', { class: 'quote', text: 'About the page as a whole' }),
       msgs,
       ...flags.map((f) => h('div', { class: 'tflag', text: f })),
-      ta,
-      h('div', { class: 'row' },
+      closing ? null : ta,
+      closing ? null : h('div', { class: 'row' },
         h('span', { class: 'tags' }),
         t.status === 'open' ? resolveBtn : null,
         t.status === 'open' ? act('Reply', 'primary save', 'reply', 'Ctrl+Enter') : act('Reopen', 'primary save', 'reopen', 'Ctrl+Enter'),
       ),
       status,
     );
+    // Anywhere in the card, not only in the text box.
+    this.card.addEventListener('keydown', (e) => { if (isSubmitKey(e)) { e.preventDefault(); e.stopPropagation(); this.submit(); } });
     this.host.root.append(this.card);
     syncResolve();
     msgs.scrollTop = msgs.scrollHeight;
     this.positionCard();
     if (!keepDraft || hadFocus) ta.focus({ preventScroll: true });
+  }
+
+  /** Take a drafted reply back into the text box. */
+  private reopenDraft(a: PendingThreadAction, id: string) {
+    const typed = this.card?.querySelector('textarea')?.value.trim();
+    this.host.removePending(a);
+    this.renderCard(id, false);
+    const ta = this.card?.querySelector('textarea');
+    if (ta) {
+      ta.value = [a.text, typed].filter(Boolean).join('\n');
+      ta.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      ta.focus({ preventScroll: true });
+    }
+    this.paint();
+    this.host.changed();
   }
 
   private positionCard() {
@@ -378,68 +440,108 @@ export class ThreadsView {
     this.card.style.top = `${top}px`;
   }
 
-  // ------------------------------------------------------------------ writing
+  // ------------------------------------------------------------------ drafts
 
-  private async act(op: Op, id: string, ta: HTMLTextAreaElement, status: HTMLElement) {
-    if (this.busy) return;
+  /** The card's main button (Ctrl+Enter with the focus elsewhere). */
+  submit() { this.card?.querySelector<HTMLButtonElement>('.save')?.click(); }
+
+  private act(op: Op, id: string, ta: HTMLTextAreaElement, status: HTMLElement) {
     const text = ta.value.trim();
     if (op === 'reply' && !text) { status.textContent = 'Write a reply first.'; ta.focus(); return; }
-    const err = await this.write(op, { id, text: text || undefined });
-    if (err) { status.textContent = err; return; }
     ta.value = '';
     this.host.busyChanged();
+    this.draft(op, { id, text: text || undefined });
     if (this.openId === id) this.renderCard(id, false);
   }
 
-  /** Start a thread on a passage (§4.3 add). Resolves to an error message, or null. */
-  async add(quote: TextQuote, text: string, tags?: string[]): Promise<string | null> {
-    return this.write('add', { quote: quote.exact, prefix: quote.prefix, suffix: quote.suffix, text, tags });
+  /** Start a thread on a passage: a draft until the person saves, copies or sends. */
+  add(quote: TextQuote, text: string, tags?: string[]) {
+    this.draft('add', { quote: quote.exact, prefix: quote.prefix, suffix: quote.suffix, text, tags });
   }
 
-  private async write(op: Op, body: { id?: string; text?: string; quote?: string; prefix?: string; suffix?: string; tags?: string[] }): Promise<string | null> {
-    if (!this.doc || !this.endpoint) return 'This page has no review threads.';
-    if (!this.doc.writable) {
-      this.host.addPending({ op, doc: this.doc.doc, ...body, at: new Date().toISOString() });
-      this.host.toast('Kept with your review: it goes to the agent with your next Copy or Send');
-      this.host.changed();
-      return null;
+  /**
+   * Keep an action with the review. Nothing is written to the site yet: a write changes its
+   * source, which rebuilds and reloads the page, so all drafts go together (flush).
+   */
+  private draft(op: Op, body: Pick<PendingThreadAction, 'id' | 'text' | 'quote' | 'prefix' | 'suffix' | 'tags'>) {
+    if (!this.doc || !this.endpoint) return;
+    this.host.addPending({
+      op, key: Math.random().toString(36).slice(2, 10), doc: this.doc.doc, ...body, at: new Date().toISOString(),
+      page: this.pageUrl(), endpoint: this.doc.writable ? this.endpoint.href : undefined,
+    });
+    this.relocate();
+    this.host.changed();
+  }
+
+  private pageUrl() { return location.origin + location.pathname + location.search; }
+
+  /**
+   * Write the drafts to the site, oldest first, those made on this site's other pages too. What
+   * the site refuses stays a draft with its reason. The caller holds the site's live reload
+   * (data-review-busy) meanwhile, so the page reloads once, afterwards.
+   */
+  flush(): Promise<FlushResult> {
+    // (Copy pressed while Save is still writing: one pass, or both would post the same drafts.)
+    return this.flushing ??= this.writeDrafts().finally(() => { this.flushing = null; });
+  }
+
+  private flushing: Promise<FlushResult> | null = null;
+
+  private async writeDrafts(): Promise<FlushResult> {
+    const out: FlushResult = { written: 0, failed: [], rebuild: false, others: [] };
+    const drafts = this.host.pending().filter((a) => isDraft(a) && a.endpoint);
+    if (!drafts.length) return out;
+    const docs = new Map<string, ThreadsDoc | null>();
+    for (const a of drafts) {
+      const url = endpointFor(location.href, a.endpoint);
+      if (!url) { this.host.setPending(a, { error: 'not a threads address on this site' }); out.failed.push(a); continue; }
+      const here = url.href === this.endpoint?.href;
+      try {
+        // Read first: an earlier attempt may have been written just before the page went away.
+        if (!docs.has(url.href)) docs.set(url.href, await this.read(url));
+        const doc = docs.get(url.href);
+        if (doc && alreadyRecorded(doc.threads, a)) { this.host.removePending(a); out.written++; out.rebuild ||= a.op !== 'reply'; continue; }
+        const { op, id, text, quote, prefix, suffix, tags } = a;
+        const res = await fetch(url, {
+          method: 'POST', cache: 'no-store', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ op, id, text, quote, prefix, suffix, tags }),
+        });
+        const json = await res.json().catch(() => ({})) as { error?: string; rebuild?: boolean };
+        if (!res.ok) {
+          this.host.setPending(a, { error: json.error || `the site refused it (${res.status})` });
+          out.failed.push(a);
+          continue;
+        }
+        this.host.removePending(a);
+        out.written++;
+        if (here && json.rebuild) out.rebuild = true;
+        const t = parseThreadResponse(json);
+        if (t && doc) {
+          const i = doc.threads.findIndex((x) => x.id === t.id);
+          if (i === -1) doc.threads.push(t); else doc.threads[i] = t;
+        }
+        if (here && doc) this.doc = doc;
+        if (!here && doc) {
+          out.others = out.others.filter((x) => x.doc !== doc.doc);
+          out.others.push(summarize(doc, a.page ?? url.href));
+        }
+      } catch (e) {
+        this.host.setPending(a, { error: `could not reach the site: ${e instanceof Error ? e.message : String(e)}` });
+        out.failed.push(a);
+      }
     }
-    // add, resolve and reopen change the source, so the site may rebuild and reload the page.
-    const reloads = op !== 'reply';
-    if (reloads) this.host.beforeReload(body.id);
-    this.busy = true;
-    try {
-      const res = await fetch(this.endpoint, {
-        method: 'POST', cache: 'no-store', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ op, ...body }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        if (reloads) this.host.noReload();
-        return (json as { error?: string }).error || `The site refused it (${res.status}).`;
-      }
-      const t = parseThreadResponse(json);
-      if (t) {
-        const i = this.doc.threads.findIndex((x) => x.id === t.id);
-        if (i === -1) this.doc.threads.push(t); else this.doc.threads[i] = t;
-        if (reloads) this.host.beforeReload(t.id); // (a new thread has its id now)
-      }
-      if (reloads && !(json as { rebuild?: boolean }).rebuild) this.host.noReload();
-      this.etag = '';
-      this.relocate();
-      this.host.changed();
-      if (op === 'add' && t) {
-        this.host.toast(`Thread ${threadNumber(t.id)} started`);
-        this.open(t.id); // at once, not only after the site's reload (if it reloads, it opens again)
-      }
-      return null;
-    } catch (e) {
-      if (reloads) this.host.noReload();
-      return `Could not reach the site: ${e instanceof Error ? e.message : String(e)}`;
-    } finally {
-      this.busy = false;
-    }
+    this.etag = '';
+    this.relocate();
+    if (this.card && this.openId) this.renderCard(this.openId, true);
+    this.host.changed();
+    return out;
+  }
+
+  private async read(url: URL): Promise<ThreadsDoc | null> {
+    const res = await fetch(url, { cache: 'no-store', credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    const parsed = res.ok ? parseThreadsDoc(await res.json().catch(() => null)) : null;
+    return parsed?.ok ? parsed.doc : null;
   }
 
   destroy() {

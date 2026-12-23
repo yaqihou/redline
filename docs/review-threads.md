@@ -1,6 +1,6 @@
 # Review threads — a standard for sites, agents and Redline
 
-_Version 1.0, draft · 2026-12-17 (rev. 3: §6.2 take-over handshake, reloads, busy hold). Format id: `review-threads/1`._
+_Version 1.0, draft · 2026-12-23 (rev. 4: §6.2 Redline drafts thread actions and writes them together; nothing changes for sites). Format id: `review-threads/1`._
 
 A **review thread** is a conversation anchored to a passage of a page: a person or a coding agent
 opens it on some text, the other side answers, and either side resolves or reopens it. Redline's
@@ -412,10 +412,16 @@ their own style and section.
   Clicking a badge or row opens the thread: quote, messages, Reply, Resolve / Reply and resolve,
   Reopen.
 - **Start.** On a page with threads, a comment on a text selection offers two modes: **Thread**
-  (posts `add` with the quote, prefix and suffix Redline already records; with `writable: false` it
+  (an `add` with the quote, prefix and suffix Redline already records; with `writable: false` it
   becomes a pending action, §6.3) and **Review note** (an ordinary review item). Edits (replace,
-  delete, insert) and element comments stay review items. If the site refuses the passage (`422`),
-  Redline shows its reason and offers to keep the comment as a review note.
+  delete, insert) and element comments stay review items. If the site refuses the passage (`422`)
+  on Save, Redline shows its reason and offers to keep the comment as a review note.
+- **Draft first.** What the person does (start, reply, resolve, reopen) is a **draft** in the review.
+  Nothing is posted until they press **Save**, **Copy** or **Send**; then Redline posts the drafts one
+  request at a time, oldest first, before it builds the export, so the export points at threads the
+  agent can read. It reads the endpoint first and skips a draft the site already has. A draft the
+  site refuses is kept with the site's reason; with Copy or Send it also goes out as text (§6.3).
+  An agent that watches the threads sees nothing until then.
 - **Take over.** When Redline shows a page's threads, it dispatches a `review-threads:host` event
   on `document`, and `review-threads:release` when review mode ends. A site's own thread UI MAY
   step aside on `host` (hide its panel, badges and highlights) and come back on `release`, so the
@@ -425,13 +431,14 @@ their own style and section.
   extension to the page.
 - **Busy hold.** While the person has unsent text in a thread card or in the comment popover on a
   page with threads, Redline sets the attribute `data-review-busy` on `<html>`
-  (`document.documentElement`), and removes it when the text is sent, cleared or the card closed.
+  (`document.documentElement`), and removes it when the text is kept, cleared or the card closed.
+  It also sets it while it writes drafts and copies or sends, so that several writes cause one reload.
   A site's live reload MUST NOT reload the page while the attribute is present; if a change came in
   meanwhile, it reloads once the attribute is removed (a `MutationObserver` on the attribute, or a
   check before each reload). Its own UI MAY set the same attribute the same way.
 - **Reloads.** `add`, `resolve` and `reopen` change the source, so the site usually rebuilds and
   reloads the page. Redline saves the review first and, when the page is back, returns to the same
-  review with the thread open: by itself where it may run on the page (with the optional
+  review (and the thread that was open): by itself where it may run on the page (with the optional
   `127.0.0.1` permission its bridge uses), else on the next click of its icon, which shows ↻.
 - **Export and Send.** The Markdown export adds a short **Threads** section: how many are open and
   waiting on the agent, with the `agent.list` command from §4.2, so the agent knows to look.

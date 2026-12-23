@@ -3,7 +3,7 @@
 // send, and hand it to the local Redline bridge through the service worker.
 
 import { SEND_SNIPPETS, rememberInstruction } from '../core/send';
-import { h } from './dom';
+import { h, isMac, isSubmitKey, withKey } from './dom';
 import { sendToBackground, type BridgeResult, type BridgeTarget, type BridgeTargets } from './messages';
 
 export type SendScope = 'all' | 'new' | 'none';
@@ -45,6 +45,9 @@ export class SendPanel {
   /** Typed instructions we'd lose by closing. */
   isDirty(): boolean { return !!this.el?.querySelector<HTMLTextAreaElement>('textarea')?.value.trim(); }
 
+  /** Ctrl+Enter while the focus is outside the panel. */
+  submit() { this.el?.querySelector<HTMLButtonElement>('.save')?.click(); }
+
   close() {
     if (!this.el) return;
     this.el.remove();
@@ -56,7 +59,6 @@ export class SendPanel {
     if (this.el) { this.close(); return; }
     this.mem = await loadMemory();
     const { all, fresh } = this.host.counts();
-    const isMac = /Mac/.test(navigator.platform);
 
     const select = h('select', { class: 'target', 'aria-label': 'Where to send' });
     const detail = h('div', { class: 'tdetail muted' });
@@ -69,7 +71,7 @@ export class SendPanel {
       return b;
     };
     scope.append(
-      scopeBtn('all', `Review (${all})`, 'All items', !all),
+      scopeBtn('all', `Review (${all})`, 'All items, and the thread drafts', !all),
       scopeBtn('new', `New only (${fresh})`, 'Items added or edited since the last copy / send', !fresh),
       scopeBtn('none', 'Instructions only', 'Send only what you type below'),
     );
@@ -88,7 +90,7 @@ export class SendPanel {
     submit.checked = this.mem.submit !== false;
     const submitRow = h('label', { class: 'check', title: 'Off: the text is pasted into the agent, and you press Enter yourself' }, submit, h('span', { text: 'Press Enter after pasting' }));
     const status = h('div', { class: 'status', role: 'status' });
-    const sendBtn = h('button', { class: 'btn primary save', text: 'Send', title: `${isMac ? '⌘' : 'Ctrl'}+Enter`, onclick: () => void this.send(select, scope, ta, submit, status, sendBtn) });
+    const sendBtn = h('button', { class: 'btn primary save', title: `${isMac ? '⌘' : 'Ctrl'}+Enter`, onclick: () => void this.send(select, scope, ta, submit, status, sendBtn) }, ...withKey('Send'));
 
     this.el = h('div', { class: 'popover sendp rl', role: 'dialog', 'aria-label': 'Send to your agent' },
       h('div', { class: 'ptitle' }, h('span', { class: 'ptitle-text', text: 'Send to your agent' }), h('span', { class: 'muted', text: 'via the Redline bridge' })),
@@ -101,7 +103,7 @@ export class SendPanel {
         sendBtn),
     );
     this.el.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendBtn.click(); }
+      if (isSubmitKey(e)) { e.preventDefault(); e.stopPropagation(); sendBtn.click(); }
     });
     select.addEventListener('change', () => this.describe(select, detail, submitRow));
     this.host.root.append(this.el);

@@ -18,6 +18,10 @@ export interface DrawerHandlers {
   onClear(): void;
   onClose(): void;
   onThread(id: string): void;
+  /** Open a drafted new thread. */
+  onDraft(key: string): void;
+  /** Write the thread drafts to the site. */
+  onSaveThreads(): void;
 }
 
 export interface DrawerView {
@@ -26,7 +30,7 @@ export interface DrawerView {
   currentUrl: string;
   orphaned: Set<string>;
   /** Review threads of this page (docs/review-threads.md), when it has any. */
-  threads?: { doc: string; rows: ThreadRow[]; error?: string } | null;
+  threads?: { doc: string; rows: ThreadRow[]; error?: string; /** Drafts Save would write. */ savable: number } | null;
 }
 
 function clip(s: string, n = 140) { return s.length > n ? s.slice(0, n - 1) + '…' : s; }
@@ -113,7 +117,7 @@ export class Drawer {
     if (sig === this.lastSig) return;
     this.lastSig = sig;
     const n = v.items.length;
-    const fresh = v.items.filter(isNew).length;
+    const fresh = v.items.filter(isNew).length + (v.threads?.savable ?? 0);
     this.copyNewBtn.textContent = `Copy new (${fresh})`;
     this.copyNewBtn.disabled = !fresh;
     const exp = v.session.exportedAt ? new Date(v.session.exportedAt) : null;
@@ -161,21 +165,25 @@ export class Drawer {
     const yours = t.rows.filter((r) => r.waiting === 'human').length;
     const sec = h('div', { class: 'threads-sec' },
       h('div', { class: 'pagehead' }, h('span', { text: `Review threads · ${open} open${yours ? ` · ${yours} waiting on you` : ''}` })),
+      t.savable ? h('div', { class: 'tsave' },
+        h('span', { text: `${t.savable} draft${t.savable === 1 ? '' : 's'}, not on the site yet` }),
+        h('button', { class: 'btn', 'data-act': 'save-threads', text: 'Save to the site', title: 'Write the drafts to the site (S). Copy and Send do it too.', onclick: () => this.hd.onSaveThreads() })) : null,
       t.error ? h('div', { class: 'terr', text: t.error }) : null,
       t.rows.length ? null : h('div', { class: 'muted', text: 'No threads yet. Comment on a passage and choose Thread to start one.' }));
     for (const r of t.rows) {
-      const cls = r.status !== 'open' ? 'resolved' : r.waiting === 'human' ? 'yours' : '';
-      const row = h('div', { class: `item thread ${cls}`, title: r.id ? 'Open the thread' : 'Goes to the agent with your next Copy or Send' },
+      const cls = r.drafts ? 'draft' : r.status !== 'open' ? 'resolved' : r.waiting === 'human' ? 'yours' : '';
+      const row = h('div', { class: `item thread ${cls}`, title: r.id ? 'Open the thread' : r.key ? 'Edit this draft' : 'Goes to the agent with your next Copy or Send' },
         h('div', { class: `n thread ${cls}` }, icon('comment', 11), h('span', { text: r.id ? String(r.n) : '+' })),
         h('div', { class: 'main' },
-          h('div', { class: 'kind', text: !r.id ? 'New thread · not recorded yet' : r.status !== 'open' ? 'Resolved' : r.waiting === 'human' ? 'Waiting on you' : 'Waiting on the agent' }),
+          h('div', { class: 'kind', text: !r.id ? (r.drafts ? 'New thread · draft' : 'New thread · sent to the agent') : r.drafts ? 'Your answer is a draft' : r.status !== 'open' ? 'Resolved' : r.waiting === 'human' ? 'Waiting on you' : 'Waiting on the agent' }),
           h('div', { class: 'what', text: r.quote ? quoted(clip(r.quote, 120), 120) : 'About the page as a whole' }),
           r.last ? h('div', { class: 'note', text: clip(r.last, 160) }) : null,
-          r.pending && r.id ? h('div', { class: 'flag', text: `${r.pending} not recorded yet: goes out with your next Copy or Send` }) : null,
+          r.drafts && r.error ? h('div', { class: 'flag', text: `Not saved: ${r.error}` }) : null,
           !r.found && r.status === 'open' ? h('div', { class: 'flag', text: '⚠ Not found on this page' }) : null,
         ),
       );
       if (r.id) { row.dataset.thread = r.id; row.addEventListener('click', () => this.hd.onThread(r.id)); }
+      else if (r.key) { const key = r.key; row.dataset.draft = key; row.addEventListener('click', () => this.hd.onDraft(key)); }
       sec.append(row);
     }
     return sec;

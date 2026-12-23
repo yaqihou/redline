@@ -1,5 +1,15 @@
 // Tiny element factory for our shadow-DOM UI.
 
+export const isMac = /Mac/.test(navigator.platform);
+
+/** A button's label with the keys that press it, shown on the button itself. */
+export function withKey(label: string, enterAlone = false): Node[] {
+  return [document.createTextNode(label), h('kbd', { class: 'key', text: enterAlone ? '↵' : isMac ? '⌘↵' : 'Ctrl ↵' })];
+}
+
+/** Ctrl+Enter (⌘+Enter): the main button of whatever card is open. */
+export const isSubmitKey = (e: KeyboardEvent) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing;
+
 type Child = Node | string | null | undefined | false;
 type Props = Record<string, unknown>;
 

@@ -9,9 +9,9 @@ export type BgMessage =
   | { type: 'help'; section?: string }
   /**
    * A thread write may make the site reload the page (docs/review-threads.md §4.3): come back to
-   * this review (and thread) once it has. `cancel`: it didn't reload after all.
+   * this review (and thread) once it has; `note` is said again there (the reload took it away). `cancel`: it didn't reload after all.
    */
-  | { type: 'resume'; session: string; thread?: string }
+  | { type: 'resume'; session: string; thread?: string; note?: string }
   | { type: 'resume'; cancel: true }
   /** Send to agent (design §14): the background talks to the local bridge (content scripts can't reach 127.0.0.1). */
   | { type: 'bridge'; op: 'targets'; url: string }
