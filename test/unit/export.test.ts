@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exportFilename, groupByPage, orderItems, toJSON, toMarkdown } from '../../src/core/export';
+import { exportFilename, groupByPage, markdownToPlain, orderItems, toJSON, toMarkdown, toPlainText } from '../../src/core/export';
 import type { Item, Session } from '../../src/core/types';
 
 const env = { viewport: [1440, 900] as [number, number], dpr: 2, scrollY: 0, colorScheme: 'light' as const };
@@ -87,6 +87,19 @@ describe('toMarkdown', () => {
     const e = toMarkdown({ ...session, items: [], generalNote: undefined }, { now: '2026-12-09T10:15:00.000Z' });
     expect(e).toContain('(0 pages, 0 items)');
     expect(e).toContain('_No items._');
+  });
+});
+
+describe('toPlainText', () => {
+  it('drops Markdown marks and keeps the structure', () => {
+    const txt = toPlainText(session, { now: '2026-12-09T10:15:00.000Z' });
+    expect(txt).not.toMatch(/\*\*|^#|^> |`/m);
+    expect(txt.split('\n')[0]).toMatch(/^Redline review — /);
+    expect(txt).toMatch(/^- Comment: /m);
+  });
+  it('converts inline marks, links and quotes', () => {
+    expect(markdownToPlain('## Page: /a\n> quoted **bold** `code` [x](http://y) _em_')).toBe('Page: /a\nquoted bold code x (http://y) em');
+    expect(markdownToPlain('```bash\n# a comment, not a heading\n```')).toBe('# a comment, not a heading');
   });
 });
 

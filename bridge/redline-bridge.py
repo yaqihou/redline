@@ -182,12 +182,33 @@ def panes(cfg: dict) -> list[dict]:
 # A messenger: a CLI that knows your agent sessions. "list" prints a JSON array of
 # sessions; "fields" names the keys to read; "filter" keeps rows whose keys have these
 # values; "send" delivers one message ({id}, {subject}, {prompt} filled in).
+# A prompt over this many bytes goes to a messenger as a file: the message names the file (in the
+# job's folder), with the instructions when they fit. Messaging tools tend to cap a message's body
+# (8 KiB is common). A messenger's "max_prompt_bytes" overrides it; 0 sends everything inline.
+DEFAULT_MAX_MESSAGE_BYTES = 6000
+# An error that says the message was too long: retry with the file.
+TOO_LONG = re.compile(r"too (long|large|big)|exceed|max(imum)?[ _-]?(size|length|bytes)|\b\d+ ?bytes\b|payload", re.I)
+REVIEW_SPLIT = "\n\nThe review follows.\n\n"  # core/send.ts composePrompt
+
+
+def file_pointer(prompt: str, path: str, budget: int) -> str:
+    """The message that stands in for a long prompt: where the whole text is, and the
+    instructions it starts with when they fit in the budget."""
+    head = prompt.split(REVIEW_SPLIT, 1)[0] if REVIEW_SPLIT in prompt else ""
+    lines = [f"The full review is too long for a message, so it is saved in a file: {path}",
+             "Read that whole file and treat it as the request (it begins with the instructions, then the review)."]
+    if head and len(head.encode("utf-8")) <= max(0, budget - 600):
+        lines += ["", "The instructions it begins with:", "", head.strip()]
+    return "\n".join(lines) + "\n"
+
+
 MESSENGER_EXAMPLE = {
     "label": "Agent sessions (as a message)",
     "list": ["mytool", "sessions", "--json"],
     "fields": {"id": "address", "title": "title", "cwd": "cwd", "detail": ["harness", "status"]},
     "filter": {"connected": True},
     "send": ["mytool", "send", "{id}", "{subject}", "-m", "{prompt}"],
+    # "max_prompt_bytes": 6000,  # longer prompts go as a file ({prompt_file} names it too)
 }
 
 
@@ -345,13 +366,26 @@ class Jobs:
         spec = (self.cfg.get("messengers") or {}).get(name)
         if not spec or not spec.get("send"):
             raise ValueError(f"unknown messenger '{name}'")
-        values = {"id": sid, "subject": f"Redline review: {title}"[:120], "prompt": prompt}
-        argv = [part.format(**values) for part in spec["send"]]
-        res = subprocess.run(argv, text=True, capture_output=True, timeout=30)
+        prompt_file = str(self.path(job_id) / "prompt.md")
+        limit = int(spec.get("max_prompt_bytes", DEFAULT_MAX_MESSAGE_BYTES) or 0)
+        as_file = bool(limit) and len(prompt.encode("utf-8")) > limit
+
+        def deliver(body: str) -> subprocess.CompletedProcess:
+            values = {"id": sid, "subject": f"Redline review: {title}"[:120], "prompt": body, "prompt_file": prompt_file}
+            argv = [part.format(**values) for part in spec["send"]]
+            return subprocess.run(argv, text=True, capture_output=True, timeout=30)
+
+        res = deliver(file_pointer(prompt, prompt_file, limit) if as_file else prompt)
+        err = (res.stderr or res.stdout).strip()
+        if res.returncode != 0 and not as_file and TOO_LONG.search(err):
+            # The tool has a smaller limit than configured: send the file instead.
+            as_file = True
+            res = deliver(file_pointer(prompt, prompt_file, 2000))
+            err = (res.stderr or res.stdout).strip()
         if res.returncode != 0:
-            raise ValueError((res.stderr or res.stdout).strip() or f"{argv[0]} failed")
-        return self.write(job_id, state="sent", where=f"message to {sid} ({spec.get('label') or name})",
-                          output=res.stdout.strip()[-2000:])
+            raise ValueError(err or f"{spec['send'][0]} failed")
+        where = f"message to {sid} ({spec.get('label') or name})" + (" as a file (long review)" if as_file else "")
+        return self.write(job_id, state="sent", where=where, as_file=as_file, output=res.stdout.strip()[-2000:])
 
     def _launch(self, job_id: str, name: str, prompt: str, url: str) -> dict:
         spec = self.cfg["launchers"].get(name)

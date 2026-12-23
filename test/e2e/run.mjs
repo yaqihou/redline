@@ -1153,6 +1153,16 @@ try {
       check('...and the site UI, started after Redline, asked and stepped aside (review-threads:query)', (await siteUi()) === 'hidden');
       await page.keyboard.press('Escape'); await sleep(150);
 
+      // An edit made before the thread: it must come back, shown in the page, after the site's rebuild.
+      if (!(await ui('.tool-edit.on'))) await clickUi('.tool-edit');
+      {
+        const c = await textCoords('Nothing here is published');
+        await page.mouse.click(c.x2 + 0.5, c.y2); await sleep(150);
+        await page.keyboard.type(' (still a draft)', { delay: 10 }); await sleep(400);
+      }
+      check('threads: (an edit made before starting a thread)', (await page.evaluate(() => document.querySelectorAll('redline-ins').length)) === 1);
+      await page.keyboard.press('Escape'); await sleep(100);
+
       // A new thread from a selection.
       await selectText('An agent answers in the thread');
       await clickUi('.actionbar button');
@@ -1164,6 +1174,8 @@ try {
       check('threads: Start thread posts the quote with its context', l2?.quote === 'An agent answers in the thread' && l2.prefix?.endsWith('it is about. ') && l2.suffix?.startsWith(', changes the text'), JSON.stringify(l2));
       check('...and Redline comes back after the rebuild with the new thread open', (await hosts()) === 1 && ((await ui('.threadp'))?.text ?? '').includes('Thread 3'), (await ui('.threadp'))?.text?.slice(0, 80));
       check('...highlighted from its new milestones', (await highlights())['rl-thread-active']?.[0] === 'An agent answers in the thread');
+      check('...and the edit made before it is shown in the page again at once (no click needed)', (await page.evaluate(() => document.querySelectorAll('redline-ins').length)) === 1);
+      check('...and took the threads over while the page was still loading (the site\'s UI was not up meanwhile)', (await page.evaluate(() => window.__siteUiShownAfterLoad)) !== true);
       await page.keyboard.press('Escape'); await sleep(150);
 
       // The site refuses a passage it can't anchor: say why, offer to keep it as a review note.
@@ -1223,8 +1235,52 @@ try {
     await clickUi('.tb.more'); await clickUi('.menu [data-act="restore-prev"]'); await sleep(400);
     const n1 = Number((await ui('.count'))?.text);
     check('⋯ → Restore a previous review still brings the earlier one back', n1 > 1, `${n1} items`);
+    check('...with its text edits shown in the page at once (markup preview)', (await page.evaluate(() => document.querySelectorAll('redline-ins').length)) > 0);
     await clickUi('.tb.more'); await clickUi('.menu [data-act="restore-prev"]'); await sleep(400);
     check('...and again swaps back to the new one', Number((await ui('.count'))?.text) === 1, (await ui('.count'))?.text);
+  }
+
+  // ---- Edit tool: Up / Down reach the lines of the reviewer's own new text ---------------
+  {
+    if (!(await ui('.tool-edit.on'))) await clickUi('.tool-edit');
+    const c = await textCoords('out of the box');
+    await page.mouse.click(c.x2 + 0.5, c.y2); await sleep(200);
+    await page.keyboard.type(' Alpha', { delay: 10 });
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Beta', { delay: 10 });
+    await page.keyboard.down('Shift'); await page.keyboard.press('Enter'); await page.keyboard.up('Shift');
+    await page.keyboard.type('Gamma', { delay: 10 });
+    await sleep(300);
+    const caretTop = async () => Number(/top:\s*([\d.]+)px/.exec((await ui('.edit-caret'))?.html ?? '')?.[1] ?? NaN);
+    const key = async (k) => { await page.keyboard.press(k); await sleep(120); return caretTop(); };
+    const t3 = await caretTop();
+    const t2 = await key('ArrowUp');
+    const t1 = await key('ArrowUp');
+    const d2 = await key('ArrowDown');
+    const d3 = await key('ArrowDown');
+    check('Edit: ArrowUp from a line break (Shift+Enter) goes to the line above, in the new text', t2 < t3 - 5, `${t3} → ${t2}`);
+    check('...and again over a new paragraph (Enter) to the line it was typed on', t1 < t2 - 5, `${t2} → ${t1}`);
+    check('...ArrowDown comes back down the same lines', Math.abs(d2 - t2) < 3 && Math.abs(d3 - t3) < 3, `${t1} → ${d2} → ${d3}`);
+    await page.keyboard.type('!', { delay: 10 }); await sleep(250);
+    await page.keyboard.press('Escape'); await sleep(100);
+    await page.keyboard.down('Shift'); await page.keyboard.press('KeyC'); await page.keyboard.up('Shift'); await sleep(300);
+    const md = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+    check('...and typing there types on that line', md.includes('Alpha¶Beta↵Gamma!'), md.match(/"[^"]*Alpha[^"]*"/)?.[0]);
+
+    // The Copy button is a split button: Copy, and ▴ for the format, new only and downloads.
+    check('Copy is a split button (Copy + a menu part)', !!(await ui('.split .tb.copy')) && !!(await ui('.split .tb.copy-more')));
+    await clickUi('.tb.copy-more');
+    const menu = (await ui('.menu'))?.text ?? '';
+    check('...its menu offers Markdown, plain text, JSON, new only and downloads', ['Markdown', 'plain text', 'JSON', 'new / changed only', 'Download'].every((w) => menu.includes(w)), menu);
+    check('...and opens upwards, above the toolbar', ((await ui('.menu'))?.box?.y ?? 1e9) < ((await ui('.toolbar'))?.box?.y ?? 0));
+    await clickUi('.menu [data-act=copy-txt]'); await sleep(300);
+    const txt = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+    check('Copy as plain text: no Markdown marks', txt.startsWith('Redline review — ') && !txt.includes('**') && !/^#/m.test(txt), txt.slice(0, 120));
+    check('...and the Copy button now copies plain text', ((await ui('.tb.copy'))?.text ?? '').includes('Copy text'));
+    await page.keyboard.down('Shift'); await page.keyboard.press('KeyC'); await page.keyboard.up('Shift'); await sleep(300);
+    check('...Shift+C too', !(await page.evaluate(() => navigator.clipboard.readText()).catch(() => '')).includes('**'));
+    await clickUi('.tb.copy-more'); await clickUi('.menu [data-act=copy-md]'); await sleep(300);
+    check('...until Markdown is picked again', ((await ui('.tb.copy'))?.text ?? '').trim() === 'Copy' && (await page.evaluate(() => navigator.clipboard.readText()).catch(() => '')).includes('**'));
   }
 
   // ---- The extension is reloaded / updated under an open review --------------------

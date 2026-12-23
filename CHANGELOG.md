@@ -4,6 +4,29 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-23
+
+### Added
+- **Copy** is a split button: **▴** picks what it copies (Markdown, plain text or JSON; remembered),
+  copies only what is new, or downloads `.md`, `.txt` or `.json`. Plain text is new: the Markdown
+  export without its marks. The review list has **Copy text** too.
+- Send to a messenger: a review longer than the tool takes in one message (`max_prompt_bytes`,
+  default 6000) goes as a file. The message names the file the bridge saved, with your instructions
+  when they fit, and the agent reads it. A message the tool refuses as too long is sent the same way.
+- **A building guide for your own agent** ([docs/building.md](docs/building.md), with a short
+  [AGENTS.md](AGENTS.md)): how the parts fit together, what is safe to change, recipes, and why
+  Redline became what it is, so that anyone can have it reshaped to their taste.
+
+### Fixed
+- A restored review shows its text edits in the page at once, without a click on an item first.
+  The same goes for coming back after the site reloaded the page for a thread.
+- After a thread write reloads the page, Redline is back as soon as the page is parsed, not when
+  it has finished loading. It answers the site's `review-threads:query` meanwhile, so the site's
+  own thread UI no longer shows up in between. A new thread opens at once.
+- Edit tool: Up and Down move through the lines of your own new text, across line breaks
+  (Shift+Enter) and new paragraphs (Enter). Before, those lines could only be reached with Left
+  and Right.
+
 ## [0.6.1] - 2026-12-18
 
 ### Changed
@@ -96,6 +119,7 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 - Robust anchoring: CSS selector, XPath, text quote with context, nearest heading.
 - Review list; export as Markdown or JSON, by copy or download; restore the previous review.
 
+[0.7.0]: https://github.com/yaqihou/redline/releases/tag/v0.7.0
 [0.6.1]: https://github.com/yaqihou/redline/releases/tag/v0.6.1
 [0.6.0]: https://github.com/yaqihou/redline/releases/tag/v0.6.0
 [0.5.1]: https://github.com/yaqihou/redline/releases/tag/v0.5.1

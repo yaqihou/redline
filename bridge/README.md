@@ -103,7 +103,14 @@ its sessions and send the review as a message instead of pasting it:
 
 `list` must print a JSON array of objects; `fields` names the keys to read (`id` is required; a
 session whose `cwd` is in the site's project is marked ★); `filter` keeps rows whose keys have these
-values; `send` gets `{id}`, `{subject}` and `{prompt}`.
+values; `send` gets `{id}`, `{subject}`, `{prompt}` and `{prompt_file}` (the same text, saved in the
+job's folder).
+
+Messaging tools usually cap the size of a message. A prompt over `max_prompt_bytes` (default 6000;
+`0` turns this off) is not sent inline: the message names the file that holds it, with your
+instructions when they fit, and the agent reads the file. The same happens when the tool refuses a
+message as too long. The agent runs on this machine, so it can read the file directly; the
+browser never needs to write anywhere.
 
 ## What the agent receives
 

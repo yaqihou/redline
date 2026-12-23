@@ -29,24 +29,60 @@ async function takeResume(tabId: number): Promise<ResumeEntry | null> {
   return r;
 }
 
-async function inject(tabId: number, resume: ResumeEntry | null) {
+async function inject(tabId: number, resume: ResumeEntry | null, early = false) {
   if (resume) {
-    const [{ result: origin } = { result: '' }] = await chrome.scripting.executeScript({ target: { tabId }, func: () => location.origin });
+    const [{ result: origin } = { result: '' }] = await chrome.scripting.executeScript({ target: { tabId }, injectImmediately: early, func: () => location.origin });
     await chrome.storage.session.remove(resumeKey(tabId));
     if (origin === resume.origin) {
       await chrome.scripting.executeScript({
         target: { tabId },
+        injectImmediately: early,
         func: (session: string, thread: string) => { (window as unknown as { __redlineResume?: unknown }).__redlineResume = { session, thread: thread || undefined }; },
         args: [resume.session, resume.thread ?? ''],
       });
     }
   }
-  await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
+  await chrome.scripting.executeScript({ target: { tabId }, injectImmediately: early, files: ['content.js'] });
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Resume as early as the reloaded document exists, not when it has finished loading (images and
+ * all): Redline is back without a visible gap, and it answers the site's review-threads:query
+ * before the site's own thread UI shows up. Until the new document is there, the old one (which
+ * still has Redline) answers: wait for it to go. Anything that fails is left to the 'complete' path.
+ */
+async function resumeEarly(tabId: number) {
+  for (let i = 0; i < 60; i++) {
+    const r = await takeResume(tabId).catch(() => null);
+    if (!r) return; // nothing to resume, or the 'complete' path took it
+    let doc: string | undefined;
+    try {
+      [{ result: doc } = { result: undefined }] = await chrome.scripting.executeScript({
+        target: { tabId }, injectImmediately: true,
+        func: () => ((window as unknown as { __redline?: unknown }).__redline ? 'old' : location.origin),
+      });
+    } catch { return; }
+    if (doc === 'old' || doc === 'null' || !doc) { await sleep(50); continue; }
+    if (doc !== r.origin) return;
+    try { await inject(tabId, r, true); } catch { await chrome.storage.session.set({ [resumeKey(tabId)]: r }).catch(() => {}); }
+    return;
+  }
+}
+
+/** Early resumes in progress, per tab: the 'complete' path waits for them, then takes what is left. */
+const early = new Map<number, Promise<void>>();
+
 chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.status === 'loading') {
+    if (early.has(tabId)) return;
+    const p = resumeEarly(tabId).catch(() => {}).finally(() => early.delete(tabId));
+    early.set(tabId, p);
+    return;
+  }
   if (info.status !== 'complete') return;
-  void takeResume(tabId).then(async (r) => {
+  void (early.get(tabId) ?? Promise.resolve()).then(() => takeResume(tabId)).then(async (r) => {
     if (!r) return;
     try {
       await inject(tabId, r);

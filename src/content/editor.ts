@@ -169,12 +169,8 @@ export class Editor {
       // A join marker is not text: treat it as the spot right after it (the start of the paragraph).
       if (host.hasAttribute('data-join')) return this.posFromDom(host.parentNode!, Array.prototype.indexOf.call(host.parentNode!.childNodes, host) + 1);
       const id = host.getAttribute('data-redline') ?? '';
-      let k: number | null;
-      if (node.nodeType === 3) k = this.host.insertionOffset(id, node, offset);
-      else {
-        const next = node.childNodes[offset], prev = node.childNodes[offset - 1];
-        k = next?.nodeType === 3 ? this.host.insertionOffset(id, next, 0) : prev?.nodeType === 3 ? this.host.insertionOffset(id, prev, (prev as Text).length) : 0;
-      }
+      // (Preview maps any point inside, a paragraph break's ¶ and gap included, to an offset.)
+      const k = this.host.insertionOffset(id, node, offset);
       return this.posInInsertion(id, k ?? Infinity);
     }
     // Next to one of our insertion hosts.
@@ -239,7 +235,33 @@ export class Editor {
 
   private caretRect(p: Pos): DOMRect | null {
     const r = this.domPoint(p);
-    return r ? rangeRects(r)[0] ?? null : null;
+    if (!r) return null;
+    // Right after a line break (Shift+Enter in the reviewer's own text), a collapsed range
+    // measures at the end of the line before: the caret belongs at the start of the next one.
+    const n = r.startContainer, o = r.startOffset;
+    if (n.nodeType === 3 && o > 0 && (n as Text).data[o - 1] === '\n') {
+      const probe = document.createRange();
+      if (o < (n as Text).length && (n as Text).data[o] !== '\n') {
+        probe.setStart(n, o); probe.setEnd(n, o + 1);
+        const b = Array.from(probe.getClientRects()).find((x) => x.height > 0);
+        if (b) return new DOMRect(b.left, b.top, 0, b.height);
+      } else {
+        // An empty line (the break ends the text, or another follows): one line below the break.
+        probe.setStart(n, o - 1); probe.setEnd(n, o);
+        const b = Array.from(probe.getClientRects()).find((x) => x.height > 0);
+        const line = this.lineStart(n as Text);
+        if (b) return new DOMRect(line ?? b.left, b.bottom, 0, b.height);
+      }
+    }
+    return rangeRects(r)[0] ?? null;
+  }
+
+  /** The left edge of the first line of the text node's box (where a new line starts). */
+  private lineStart(t: Text): number | null {
+    const probe = document.createRange();
+    probe.selectNodeContents(t);
+    const rs = Array.from(probe.getClientRects()).filter((x) => x.height > 0);
+    return rs.length ? Math.min(...rs.map((x) => x.left)) : null;
   }
 
   /** Viewport rects covering the edited text between two positions (ordered). */
@@ -505,14 +527,35 @@ export class Editor {
       const r = this.caretRect(p);
       if (r) {
         this.goalX ??= r.left;
-        const y = key === 'ArrowUp' ? r.top - r.height / 2 : r.bottom + r.height / 2;
-        next = this.posFromPoint(this.goalX, y) ?? null;
         const keep = this.goalX;
+        next = this.lineStep(p, r, keep, key === 'ArrowUp' ? -1 : 1);
         if (next) { this.setFocus(next, shift); this.goalX = keep; }
         return;
       }
     }
     if (next) this.setFocus(next, shift);
+  }
+
+  /**
+   * The position one visual line up or down from `p`, at x = goalX. Probe further and further
+   * from the caret's line until a probe lands on a position whose caret is really on another line:
+   * the gap of a paragraph break (in the reviewer's own text, or between page paragraphs) or
+   * the line height of a heading must not swallow the step, nor send the caret back where it was.
+   */
+  private lineStep(p: Pos, r: DOMRect, goalX: number, dir: -1 | 1): Pos | null {
+    const mid = r.top + r.height / 2;
+    const h = Math.max(8, r.height);
+    for (let d = h * 0.75; d <= h * 6; d += h / 3) {
+      const y = mid + dir * d;
+      if (y < 0 || y > innerHeight) break;
+      const q = this.posFromPoint(goalX, y);
+      if (!q || (q.s === p.s && q.c === p.c)) continue;
+      const qr = this.caretRect(q);
+      if (!qr) continue;
+      const qmid = qr.top + qr.height / 2;
+      if (dir < 0 ? qmid < mid - h / 3 : qmid > mid + h / 3) return q;
+    }
+    return null;
   }
 
   private setFocus(p: Pos, shift: boolean) {

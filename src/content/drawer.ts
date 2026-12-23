@@ -14,7 +14,7 @@ export interface DrawerHandlers {
   onEdit(id: string): void;
   onDelete(id: string): void;
   onGeneralNote(text: string): void;
-  onExport(format: 'md' | 'json', dest: 'copy' | 'download', onlyNew?: boolean): void;
+  onExport(format: 'md' | 'txt' | 'json', dest: 'copy' | 'download', onlyNew?: boolean): void;
   onClear(): void;
   onClose(): void;
   onThread(id: string): void;
@@ -75,6 +75,7 @@ export class Drawer {
       h('span', { class: 'spacer' }),
       this.clearBtn,
       h('div', { class: 'links' },
+        h('button', { 'data-act': 'copy-txt', text: 'Copy text', title: 'Copy as plain text (no Markdown marks)', onclick: () => hd.onExport('txt', 'copy') }),
         h('button', { 'data-act': 'copy-json', text: 'Copy JSON', onclick: () => hd.onExport('json', 'copy') }),
         h('button', { 'data-act': 'dl-md', text: 'Download .md', onclick: () => hd.onExport('md', 'download') }),
         h('button', { 'data-act': 'dl-json', text: 'Download .json', onclick: () => hd.onExport('json', 'download') }),

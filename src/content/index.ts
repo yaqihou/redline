@@ -13,8 +13,21 @@ const resume = window.__redlineResume;
 window.__redlineResume = undefined;
 
 if (window.__redline) {
-  if (!resume || !window.__redline.on) window.__redline.toggle();
+  // (Still waiting for the document to resume in: a second injection has nothing to add.)
+  if (!window.__redline.starting && (!resume || !window.__redline.on)) window.__redline.toggle();
 } else {
-  window.__redline = new Controller();
-  window.__redline.activate(resume);
+  const c = (window.__redline = new Controller());
+  if (resume && document.readyState === 'loading') {
+    // Resumed while the reloaded page is still loading (background.ts, resumeEarly): the site's own
+    // thread UI may start before we can, and asks who shows the threads; we do, so it stays hidden.
+    // Review mode itself starts as soon as the document is parsed.
+    c.starting = true;
+    const claim = () => document.dispatchEvent(new CustomEvent('review-threads:host', { detail: 'redline' }));
+    document.addEventListener('review-threads:query', claim);
+    document.addEventListener('DOMContentLoaded', () => {
+      document.removeEventListener('review-threads:query', claim);
+      c.starting = false;
+      c.activate(resume);
+    }, { once: true });
+  } else c.activate(resume);
 }

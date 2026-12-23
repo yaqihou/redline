@@ -48,7 +48,11 @@ export async function clearSlot(origin: string): Promise<void> {
 }
 
 /** Reviewer preferences (all origins). */
-export interface Prefs { legacyText?: boolean }
+export interface Prefs {
+  legacyText?: boolean;
+  /** What the toolbar's Copy button copies (the last format picked from its menu). */
+  copyFormat?: 'md' | 'txt' | 'json';
+}
 const PREFS = 'redline:prefs';
 
 export async function loadPrefs(): Promise<Prefs> {

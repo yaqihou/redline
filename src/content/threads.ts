@@ -114,6 +114,10 @@ export class ThreadsView {
     const link = document.querySelector<HTMLLinkElement>('link[rel~="review-threads" i]');
     this.endpoint = endpointFor(location.href, link?.getAttribute('href'));
     if (!this.endpoint) return;
+    // Say so at once, so a site's own thread UI steps aside before the document has loaded
+    // rather than showing next to ours meanwhile (load() gives it back if the threads can't load).
+    this.announced = true;
+    this.announce();
     await this.load();
     this.poll = window.setInterval(() => {
       if (!document.hidden && (this.card || this.host.drawerOpen())) void this.load();
@@ -145,7 +149,11 @@ export class ThreadsView {
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (this.error !== msg) this.error = `Threads unavailable: ${msg}`;
-      if (!this.doc) { this.host.changed(); return; }
+      if (!this.doc) {
+        if (this.announced) { this.announced = false; document.dispatchEvent(new CustomEvent('review-threads:release', { detail: 'redline' })); }
+        this.host.changed();
+        return;
+      }
     }
     this.relocate();
     if (this.card && this.openId) this.renderCard(this.openId, true);
@@ -421,7 +429,10 @@ export class ThreadsView {
       this.etag = '';
       this.relocate();
       this.host.changed();
-      if (op === 'add' && t) this.host.toast(`Thread ${threadNumber(t.id)} started`);
+      if (op === 'add' && t) {
+        this.host.toast(`Thread ${threadNumber(t.id)} started`);
+        this.open(t.id); // at once, not only after the site's reload (if it reloads, it opens again)
+      }
       return null;
     } catch (e) {
       if (reloads) this.host.noReload();

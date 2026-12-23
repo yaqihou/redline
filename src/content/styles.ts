@@ -110,6 +110,15 @@ textarea { font: inherit; color: #1f2328; }
 .ime { position: fixed; left: 0; top: 0; width: 2px; height: 1.2em; padding: 0; margin: 0; border: 0; outline: 0; resize: none; overflow: hidden; opacity: 0; pointer-events: none; font-size: 16px; caret-color: transparent; }
 .tb.preview.on { background: #dafbe1; color: #1a7f37; font-weight: 600; }
 .tb.exit { color: #9ca3af; }
+/* Split button (Copy ▴): one control with a main part and a menu part, a hairline between them. */
+.split { display: inline-flex; align-items: stretch; border-radius: 7px; }
+.split:hover { box-shadow: inset 0 0 0 1px #e5e7eb; }
+.split .tb { border-radius: 0; }
+.split .tb.copy { border-radius: 7px 0 0 7px; padding-right: 7px; }
+.split .tb.copy-more { border-radius: 0 7px 7px 0; min-width: 22px; padding: 0 4px; position: relative; }
+.split .tb.copy-more::before { content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 1px; background: #e5e7eb; }
+.split:hover .tb.copy-more::before { top: 0; bottom: 0; }
+.split .tb.copy-more.open { background: #f3f4f6; color: #1f2328; }
 .sep { width: 1px; height: 18px; background: #e5e7eb; margin: 0 4px; }
 .count { min-width: 18px; height: 18px; line-height: 18px; text-align: center; background: #1f2328; color: #fff; border-radius: 9px; padding: 0 5px; font-size: 10.5px; font-weight: 600; }
 .menu { position: fixed; z-index: 7; border-radius: 10px; padding: 4px; min-width: 210px; }

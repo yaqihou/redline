@@ -51,12 +51,15 @@ function page(readOnly) {
 <style>body{font:18px/1.6 Georgia,serif;max-width:680px;margin:40px auto;padding:0 20px}.site-badge{font:11px sans-serif;margin-left:2px}body[data-site-ui=hidden] .site-badge{display:none}</style></head>
 <body>
   ${body}
+  <img src="/__threads/slow.gif" alt="" width="1" height="1">
   <script>
     // The site's own thread UI stand-in: steps aside while Redline shows the threads (§6.2).
     document.addEventListener('review-threads:host', () => { document.body.dataset.siteUi = 'hidden'; });
     document.addEventListener('review-threads:release', () => { document.body.dataset.siteUi = 'shown'; });
     document.body.dataset.siteUi = 'shown';
     document.dispatchEvent(new Event('review-threads:query'));
+    // (For the e2e: was the site's UI still up when the page had loaded, after a resume?)
+    addEventListener('load', () => { window.__siteUiShownAfterLoad = document.body.dataset.siteUi === 'shown'; });
     // Live reload: the page reloads when a write changed the source.
     let rev = ${state.rev};
     setInterval(async () => {
@@ -77,6 +80,12 @@ const json = (res, status, data, extra = {}) => {
 export async function handle(req, res, url) {
   if (url.pathname === '/threads.html' || url.pathname === '/threads-ro.html') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(page(url.pathname.includes('-ro')));
+    return true;
+  }
+  // An image that takes a while, like a real post's: the page is parsed long before it has loaded.
+  if (url.pathname === '/__threads/slow.gif') {
+    await new Promise((r) => setTimeout(r, 1200));
+    res.writeHead(200, { 'content-type': 'image/gif', 'cache-control': 'no-store' }).end(Buffer.from('R0lGODlhAQABAAAAACw=', 'base64'));
     return true;
   }
   if (url.pathname === '/__threads/rev') { json(res, 200, { rev: state.rev }); return true; }

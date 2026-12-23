@@ -75,7 +75,7 @@ enable **Allow access to file URLs** in Redline's details.
 2. **Edit** (`W`, the default): click into text and edit. `Ctrl+Z` undoes, `Ctrl+Alt+M` comments on a selection.
 3. **Element** (`E`): click an element to comment on it; `Shift+click` groups; hover an edge to insert between.
 4. **Relate** (`A`): pick something, then where it relates to.
-5. **Copy** (`Shift+C`) and paste into your agent, or **Send** (`Shift+S`) it there with instructions
+5. **Copy** (`Shift+C`; **▴** picks Markdown, plain text or JSON) and paste into your agent, or **Send** (`Shift+S`) it there with instructions
    (needs the [bridge](bridge/README.md)).
 
 On a page with review threads, a numbered teal comment badge marks each open thread: click it to read, reply,
@@ -102,6 +102,14 @@ Press `?` in review mode for all shortcuts, or open **⋯ → Help & guide** for
 - Text in iframes, canvas or closed shadow DOM can't be edited as text; comment on the element instead.
 - The preview is an approximation of the change, not a re-render of your source.
 - Items are found again by their text: if the content changes a lot on reload, some are listed as "not found" (their quotes are kept).
+
+## Make it yours
+
+Redline was made for one person's way of reviewing. If yours differs, you don't have to take it as it
+is. Try it for ten minutes, note what annoys you and what is missing, then hand this repository and
+your list to your coding agent. [docs/building.md](docs/building.md) is written for it: a prompt to
+start with, how the parts fit together, what is safe to change, recipes, and why Redline became what
+it is. [AGENTS.md](AGENTS.md) has the short version, which many agents read on their own.
 
 ## Develop
 

@@ -271,6 +271,33 @@ export function toMarkdown(session: Session, opts: ExportOptions): string {
   return out.join('\n').replace(/\n+$/, '\n');
 }
 
+/**
+ * The Markdown export as plain text, for places that show Markdown syntax literally (an email,
+ * a chat, a ticket): headings, bold, quotes and code marks go, the structure (lines, "- " lists) stays.
+ */
+export function toPlainText(session: Session, opts: ExportOptions): string {
+  return markdownToPlain(toMarkdown(session, opts));
+}
+
+export function markdownToPlain(md: string): string {
+  const out: string[] = [];
+  let fence = false;
+  for (const line of md.split('\n')) {
+    if (/^\s*```/.test(line)) { fence = !fence; continue; }
+    if (fence) { out.push(line); continue; }
+    let l = line;
+    const hm = /^(#{1,6})\s+(.*)$/.exec(l);
+    if (hm) l = hm[2];
+    l = l.replace(/^>\s?/, '');
+    l = l.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/__([^_]+)__/g, '$1');
+    l = l.replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,;:!?]|$)/g, '$1$2');
+    l = l.replace(/``\s(.+?)\s``/g, '$1').replace(/`([^`]+)`/g, '$1');
+    l = l.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)');
+    out.push(l);
+  }
+  return out.join('\n');
+}
+
 export function toJSON(session: Session, opts: ExportOptions): string {
   const all = orderItems(session.items, opts.order);
   const items = (opts.only ? all.filter((i) => opts.only!.has(i.id)) : all).map((it) =>
@@ -299,7 +326,7 @@ export function toJSON(session: Session, opts: ExportOptions): string {
   return JSON.stringify(doc, null, 2) + '\n';
 }
 
-export function exportFilename(origin: string, ext: 'md' | 'json', now: Date, suffix = ''): string {
+export function exportFilename(origin: string, ext: 'md' | 'json' | 'txt', now: Date, suffix = ''): string {
   const host = hostOf(origin).replace(/[^a-zA-Z0-9.-]+/g, '-');
   const p = (n: number) => String(n).padStart(2, '0');
   const ts = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;

@@ -72,10 +72,28 @@ export class Preview {
     return { node: p.node, offset: Math.max(0, Math.min(k - p.start, p.len)) };
   }
 
-  /** Offset in an item's proposed text for a DOM point inside it. */
+  /**
+   * Offset in an item's proposed text for a DOM point inside it. A point on a paragraph break
+   * (its ¶ or the gap after it) counts as the end of the text before the break.
+   */
   insertionOffset(id: string, node: Node, offset: number): number | null {
-    const p = this.parts.get(id)?.find((q) => q.node === node);
-    return p ? p.start + Math.min(offset, p.len) : null;
+    const ps = this.parts.get(id);
+    if (!ps?.length) return null;
+    const p = ps.find((q) => q.node === node);
+    if (p) return p.start + Math.min(offset, p.len);
+    if (node.nodeType !== Node.TEXT_NODE) {
+      const next = ps.find((q) => q.node === node.childNodes[offset]);
+      if (next) return next.start;
+    }
+    const at = document.createRange();
+    try { at.setStart(node, Math.min(offset, node.nodeType === Node.TEXT_NODE ? (node as Text).length : node.childNodes.length)); } catch { return null; }
+    let k: number | null = null;
+    for (const q of ps) {
+      if (q.node.getRootNode() !== node.getRootNode()) continue;
+      if (at.comparePoint(q.node, q.node.length) < 0) k = q.start + q.len; // the part ends before the point
+      else break;
+    }
+    return k ?? ps[0].start;
   }
 
   /** Ranges covering [k1, k2) of an item's proposed text (for selection rects). */

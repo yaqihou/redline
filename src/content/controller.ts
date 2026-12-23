@@ -3,7 +3,7 @@
 // Never mutates the page DOM apart from attaching our single shadow host to <html>.
 
 import { humanTarget, quoted } from '../core/describe';
-import { exportFilename, itemTitle, orderItems, toJSON, toMarkdown } from '../core/export';
+import { exportFilename, itemTitle, orderItems, toJSON, toMarkdown, toPlainText } from '../core/export';
 import type { LiveGap } from '../core/gap';
 import type { FormatKey, Intent, Item, Relation, Session, Tags, Target, TextQuote } from '../core/types';
 import { isNew, isPoint, RELATION_LABEL } from '../core/types';
@@ -29,6 +29,9 @@ import { ThreadsView } from './threads';
 import type { PendingThreadAction } from '../core/threads';
 
 type Tool = 'edit' | 'element' | 'text' | 'relate' | null;
+type ExportFormat = 'md' | 'txt' | 'json';
+const FORMAT_LABEL: Record<ExportFormat, string> = { md: 'Markdown', txt: 'plain text', json: 'JSON' };
+const MIME: Record<ExportFormat, string> = { md: 'text/markdown', txt: 'text/plain', json: 'application/json' };
 
 const ORIGIN = location.origin === 'null' ? 'file://' : location.origin;
 
@@ -111,6 +114,8 @@ export interface Resume { session: string; thread?: string }
 
 export class Controller {
   on = false;
+  /** Injected into a page that is still loading, to resume once it is parsed (index.ts). */
+  starting = false;
   private tool: Tool = 'edit';
   private editor!: Editor;
   private prefs: Prefs = {};
@@ -358,7 +363,10 @@ export class Controller {
       this.tb('eye', 'Preview', 'Preview edits in the page (M): markup, then clean, then off', () => this.cyclePreview(), 'preview'),
       h('span', { class: 'sep' }),
       h('button', { class: 'tb list', title: 'Review list (L)', 'aria-label': 'Review list', onclick: () => this.toggleDrawer() }, icon('list'), h('span', { class: 'count', text: '0' })),
-      this.tb('copy', 'Copy', 'Copy review as Markdown (Shift+C)', () => void this.exportAs('md', 'copy'), 'copy'),
+      h('div', { class: 'split', role: 'group', 'aria-label': 'Copy' },
+        this.tb('copy', 'Copy', 'Copy review as Markdown (Shift+C)', () => void this.exportAs(this.copyFormat, 'copy'), 'copy'),
+        h('button', { class: 'tb copy-more', title: 'Copy as… (Markdown, plain text, JSON), new only, download', 'aria-label': 'Copy options', 'aria-haspopup': 'menu', onclick: (e: MouseEvent) => this.openCopyMenu(e.currentTarget as HTMLElement) }, icon('chevron', 14)),
+      ),
       this.tb('send', 'Send', 'Send to your coding agent, with instructions (Shift+S)', () => this.openSend(), 'send'),
       this.tb('more', '', 'More: export, viewport size, shortcuts', (e) => this.openMoreMenu(e.currentTarget as HTMLElement), 'more'),
       this.tb('close', '', 'Exit review mode (Esc Esc)', () => this.deactivate(), 'exit'),
@@ -378,17 +386,50 @@ export class Controller {
     this.menu.style.top = `${r.top - mh - 6 > 8 ? r.top - mh - 6 : r.bottom + 6}px`;
   }
 
-  /** One menu for everything secondary: export variants, viewport size, shortcuts. */
-  private openMoreMenu(btn: HTMLElement) {
+  private get copyFormat(): ExportFormat { return this.prefs.copyFormat ?? 'md'; }
+
+  /** The Copy button's own menu (it opens upwards, the toolbar sits at the bottom): the format, new only, downloads. */
+  private openCopyMenu(btn: HTMLElement) {
     const fresh = this.session.items.filter(isNew).length;
+    const cur = this.copyFormat;
+    const pick = (f: ExportFormat) => () => {
+      if (f !== cur) { this.prefs = { ...this.prefs, copyFormat: f }; void savePrefs(this.prefs); this.syncCopyButton(); }
+      void this.exportAs(f, 'copy');
+    };
+    const mark = (f: ExportFormat) => (f === cur ? '✓ ' : '\u2003') + FORMAT_LABEL[f];
+    this.openMenu(btn.closest('.split') as HTMLElement ?? btn, [
+      'Copy as',
+      [mark('md'), pick('md'), 'copy-md'],
+      [mark('txt'), pick('txt'), 'copy-txt'],
+      [mark('json'), pick('json'), 'copy-json'],
+      null,
+      [`Copy new / changed only (${fresh})`, () => void this.exportAs(cur, 'copy', true), 'copy-new'],
+      null,
+      'Download',
+      ['Markdown (.md)', () => void this.exportAs('md', 'download'), 'dl-md'],
+      ['Plain text (.txt)', () => void this.exportAs('txt', 'download'), 'dl-txt'],
+      ['JSON (.json)', () => void this.exportAs('json', 'download'), 'dl-json'],
+    ]);
+    if (this.menu) btn.classList.add('open');
+  }
+
+  /** The Copy button says what it copies. */
+  private syncCopyButton() {
+    const b = this.toolbar.querySelector<HTMLElement>('.tb.copy');
+    if (!b) return;
+    const t = `Copy review as ${FORMAT_LABEL[this.copyFormat]} (Shift+C)`;
+    b.title = t;
+    b.setAttribute('aria-label', t);
+    const lbl = b.querySelector('.lbl');
+    if (lbl) lbl.textContent = this.copyFormat === 'md' ? 'Copy' : `Copy ${this.copyFormat === 'txt' ? 'text' : 'JSON'}`;
+  }
+
+  /** One menu for everything secondary: sending, restoring, viewport size, shortcuts. */
+  private openMoreMenu(btn: HTMLElement) {
     this.openMenu(btn, [
-      'Export',
+      'Review',
       ['Send to agent…', () => this.openSend(), 'send-agent'],
       ['Restore a previous review…', () => void this.restorePrevious(), 'restore-prev'],
-      [`Copy new / changed only (${fresh})`, () => void this.exportAs('md', 'copy', true), 'copy-new'],
-      ['Copy as JSON', () => void this.exportAs('json', 'copy'), 'copy-json'],
-      ['Download .md', () => void this.exportAs('md', 'download'), 'dl-md'],
-      ['Download .json', () => void this.exportAs('json', 'download'), 'dl-json'],
       null,
       ...this.viewportEntries(),
       null,
@@ -410,7 +451,11 @@ export class Controller {
     this.openMenu(btn, this.viewportEntries());
   }
 
-  private closeMenu() { this.menu?.remove(); this.menu = null; }
+  private closeMenu() {
+    this.menu?.remove();
+    this.menu = null;
+    this.toolbar.querySelector('.copy-more.open')?.classList.remove('open');
+  }
 
   private dragToolbar(e: PointerEvent) {
     e.preventDefault();
@@ -773,8 +818,8 @@ export class Controller {
         return true;
       case 'l': this.toggleDrawer(); return true;
       case 'p': this.addPageNote(); return true;
-      case 'C': void this.exportAs('md', 'copy'); return true;
-      case 'N': void this.exportAs('md', 'copy', true); return true;
+      case 'C': void this.exportAs(this.copyFormat, 'copy'); return true;
+      case 'N': void this.exportAs(this.copyFormat, 'copy', true); return true;
       case 'S': this.openSend(); return true;
       case 'm': this.cyclePreview(); return true;
       case 'o': this.renderer.setNotesOpen(this.renderer.openNotes === 0); return true;
@@ -1144,6 +1189,7 @@ export class Controller {
 
   private applyPrefs() {
     this.toolbar.querySelector('.tool-text')?.classList.toggle('shown', !!this.prefs.legacyText);
+    this.syncCopyButton();
     if (!this.prefs.legacyText && this.tool === 'text') this.setTool('edit');
   }
 
@@ -1738,12 +1784,14 @@ export class Controller {
 
   private restore(slot: Session, quiet = false) {
     this.restoreToast = null;
+    this.history = [];
+    this.future = [];
     invalidateTextIndex();
     this.session = slot;
     this.anchors.clear();
     this.refs.clear();
-    for (const it of slot.items) this.reanchor(it);
-    this.refresh();
+    // Rebuild, not just refresh: the markup preview must show the restored edits in the page at once.
+    this.rebuild();
     const missing = this.orphaned().size;
     const other = slot.items.filter((i) => i.page.url !== currentPage().url).length;
     const notes = [missing && `${missing} not found on this page`, other && `${other} on other pages`].filter(Boolean).join(', ');
@@ -1786,22 +1834,22 @@ export class Controller {
 
   // ---------------------------------------------------------------- export
 
-  private async exportAs(format: 'md' | 'json', dest: 'copy' | 'download', onlyNew = false) {
+  private async exportAs(format: ExportFormat, dest: 'copy' | 'download', onlyNew = false) {
     const nowDate = new Date();
     const only = onlyNew ? new Set(this.session.items.filter(isNew).map((i) => i.id)) : undefined;
     const newActions = (this.session.threadActions ?? []).filter((a) => !a.exportedAt).length;
     if (only && !only.size && !newActions) { this.toast('Nothing new since the last export'); return; }
     const opts = { now: nowDate.toISOString(), order: this.documentOrder(), orphaned: this.orphaned(), only, threads: this.threadSummaries() };
-    const text = format === 'md' ? toMarkdown(this.session, opts) : toJSON(this.session, opts);
+    const text = format === 'md' ? toMarkdown(this.session, opts) : format === 'txt' ? toPlainText(this.session, opts) : toJSON(this.session, opts);
     const n = only ? only.size : this.session.items.length;
-    const what = `${format === 'md' ? 'Markdown' : 'JSON'} · ${n}${only ? ' new' : ''} item${n === 1 ? '' : 's'}`;
+    const what = `${format === 'txt' ? 'plain text' : FORMAT_LABEL[format]} · ${n}${only ? ' new' : ''} item${n === 1 ? '' : 's'}`;
     let ok = false;
     if (dest === 'copy') {
       ok = await this.copy(text);
       this.toast(ok ? `Copied ${what}` : 'Copy failed: the page blocked clipboard access. Try Download instead.');
     } else {
       const filename = exportFilename(this.session.origin, format, nowDate, only ? '-new' : '');
-      const res = await sendToBackground<DownloadResult>({ type: 'download', filename, content: text, mime: format === 'md' ? 'text/markdown' : 'application/json' }).catch((e) => ({ ok: false, error: String(e) }) as DownloadResult);
+      const res = await sendToBackground<DownloadResult>({ type: 'download', filename, content: text, mime: MIME[format] }).catch((e) => ({ ok: false, error: String(e) }) as DownloadResult);
       ok = res.ok;
       this.toast(ok ? `Downloaded ${filename}` : `Download failed: ${res.error ?? 'unknown error'}`);
     }
