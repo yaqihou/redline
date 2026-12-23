@@ -53,6 +53,8 @@ export async function clearSlot(origin: string): Promise<void> {
 /** Reviewer preferences (all origins). */
 export interface Prefs {
   legacyText?: boolean;
+  /** Copilot suggestions while typing: sends text to GitHub, so off unless the person turned it on. */
+  copilot?: boolean;
   /** What the toolbar's Copy button copies (the last format picked from its menu). */
   copyFormat?: 'md' | 'txt' | 'json';
 }

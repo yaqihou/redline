@@ -10,6 +10,7 @@ import type { Item } from '../core/types';
 import { textIndex, type Anchor } from './anchors';
 import { h } from './dom';
 import { rangeRects } from './renderer';
+import { pageContext, typedInto, type SuggestContext } from '../core/suggest';
 
 /** A run of page text in one block, as normalised index offsets [s, e) (trimmed). */
 export interface Seg { s: number; e: number; block: Element }
@@ -39,6 +40,10 @@ export interface EditorHost {
   format(key: 'bold' | 'italic' | 'underline', start: number, end: number, itemId?: string): void;
   /** Ctrl+K: change / add / remove a link for the selection or the link at the caret (absolute offsets). */
   link(start: number, end: number): void;
+  /** After typing: ask for a suggestion; `show` gets it if the caret is still there. */
+  suggest(context: () => SuggestContext | null, show: (text: string, id: string) => void): void;
+  cancelSuggest(): void;
+  acceptedSuggestion(id: string): void;
   undo(): void;
   redo(): void;
   /** Ctrl+Alt+M: comment on the selection (absolute offsets) or at the caret; `ins`: on part of the reviewer's own proposed text. */
@@ -101,12 +106,16 @@ export class Editor {
   private caretEl: HTMLElement;
   private ime: HTMLTextAreaElement;
   private composing = false;
+  /** A suggestion shown in grey at the caret; Tab takes it. */
+  private ghost: { text: string; id: string } | null = null;
+  private ghostEl: HTMLElement;
 
   constructor(private host: EditorHost) {
     this.layer = h('div', { class: 'edit-layer' });
     this.caretEl = h('div', { class: 'edit-caret', style: 'display:none' });
     this.ime = h('textarea', { class: 'ime', 'aria-label': 'Edit the page text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off' }) as HTMLTextAreaElement;
-    this.layer.append(this.caretEl);
+    this.ghostEl = h('div', { class: 'edit-ghost', 'aria-hidden': 'true', style: 'display:none' });
+    this.layer.append(this.caretEl, this.ghostEl);
     host.root.append(this.layer, this.ime);
     this.ime.addEventListener('keydown', (e) => this.onKey(e));
     this.ime.addEventListener('input', () => { if (!this.composing) this.flushInput(); });
@@ -121,6 +130,7 @@ export class Editor {
   destroy() { this.layer.remove(); this.ime.remove(); }
 
   clear() {
+    this.dropGhost();
     this.anchor = this.focus = null;
     this.goalX = null;
     this.ime.blur();
@@ -313,6 +323,7 @@ export class Editor {
 
   /** Place the caret at a page point (a click). Returns false when it isn't on editable text. */
   placeAt(x: number, y: number): boolean {
+    this.dropGhost();
     const p = this.posFromPoint(x, y);
     if (!p) return false;
     this.anchor = this.focus = p;
@@ -333,6 +344,7 @@ export class Editor {
   /** Take over a native selection (a drag or double-click) as ours. */
   takeSelection(sel: Selection): boolean {
     if (!sel.rangeCount) return false;
+    this.dropGhost();
     const a = this.posFromDom(sel.anchorNode!, sel.anchorOffset);
     const f = this.posFromDom(sel.focusNode!, sel.focusOffset);
     if (!a || !f) return false;
@@ -403,6 +415,7 @@ export class Editor {
 
   render() {
     this.layer.querySelectorAll('.edit-sel').forEach((n) => n.remove());
+    this.ghostEl.style.display = 'none';
     if (!this.focus) { this.caretEl.style.display = 'none'; return; }
     if (!this.seg(this.focus)) { this.anchor = this.focus = null; this.caretEl.style.display = 'none'; return; }
     const r = this.caretRect(this.focus);
@@ -412,6 +425,7 @@ export class Editor {
       this.caretEl.classList.remove('blink'); void this.caretEl.offsetWidth; this.caretEl.classList.add('blink');
       this.ime.style.left = `${r.left}px`;
       this.ime.style.top = `${r.top}px`;
+      if (this.ghost && this.collapsed) this.placeGhost(this.ghost.text, r);
     } else this.caretEl.style.display = 'none';
     if (!this.collapsed) {
       const [a, b] = this.ordered()!;
@@ -429,7 +443,61 @@ export class Editor {
   private flushInput() {
     const v = this.ime.value;
     this.ime.value = '';
-    if (v) this.replaceSelection(v.replace(/\r\n?/g, '\n'), 'type');
+    if (!v) return;
+    const old = this.ghost;
+    const rest = old && this.collapsed ? typedInto(old.text, v) : null;
+    this.dropGhost();
+    this.replaceSelection(v.replace(/\r\n?/g, '\n'), 'type');
+    if (rest) { this.ghost = { text: rest, id: old!.id }; this.render(); } else this.askGhost();
+  }
+
+  // ------------------------------------------------------------ suggestions
+
+  private askGhost() {
+    this.host.suggest(() => this.around(), (text, id) => {
+      if (!this.focus || !this.collapsed) return;
+      this.ghost = { text, id };
+      this.render();
+    });
+  }
+
+  /** The text around the caret: this paragraph as edited, the page's own text before and after it. */
+  private around(): SuggestContext | null {
+    const p = this.focus, seg = p && this.collapsed ? this.seg(p) : null;
+    if (!p || !seg) return null;
+    const ix = textIndex(), C = this.text(seg);
+    if (C.slice(0, p.c).trim().length < 3) return null;
+    return pageContext(document.title, `${ix.text.slice(Math.max(0, seg.s - 3000), seg.s).trim()}\n\n${C.slice(0, p.c)}`, C.slice(p.c));
+  }
+
+  /** Take the grey text away (Esc, or the caret moves). True when there was some. */
+  dropGhost(): boolean {
+    this.host.cancelSuggest();
+    const had = !!this.ghost;
+    this.ghost = null;
+    this.ghostEl.style.display = 'none';
+    return had;
+  }
+
+  /**
+   * At the end of a paragraph, when it fits on the line: in place, in the page's own font. Else in a
+   * small box under the caret, since our layer can't push the page's text aside.
+   */
+  private placeGhost(text: string, r: DOMRect) {
+    const seg = this.seg(this.focus!)!;
+    const g = this.ghostEl;
+    g.replaceChildren(h('span', { text }), h('kbd', { class: 'ghost-key', text: 'Tab' }));
+    const cs = getComputedStyle(seg.block);
+    g.className = 'edit-ghost inline';
+    g.setAttribute('style', `left:${r.right + 1}px;top:${r.top}px;line-height:${r.height}px`);
+    for (const p of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing'] as const) g.style[p] = cs[p];
+    const fits = r.right + g.offsetWidth < Math.min(innerWidth, seg.block.getBoundingClientRect().right + 40);
+    if (this.focus!.c === this.text(seg).length && !text.includes('\n') && fits) return;
+    g.className = 'edit-ghost box rl';
+    g.setAttribute('style', '');
+    const left = Math.max(8, Math.min(r.left, innerWidth - g.offsetWidth - 8));
+    const below = r.bottom + 6;
+    g.setAttribute('style', `left:${left}px;top:${below + g.offsetHeight > innerHeight - 8 ? r.top - g.offsetHeight - 6 : below}px`);
   }
 
   /** Replace the selection (or insert at the caret) with `text`. */
@@ -618,6 +686,17 @@ export class Editor {
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key;
     const stop = () => { e.preventDefault(); e.stopPropagation(); };
+    if (this.ghost && k === 'Tab' && !e.shiftKey && !mod && !e.altKey) {
+      stop();
+      const { text, id } = this.ghost;
+      this.dropGhost();
+      this.replaceSelection(text, 'other'); // (its own undo step)
+      this.host.acceptedSuggestion(id);
+      this.askGhost();
+      return;
+    }
+    // Typing decides for itself (flushInput); any other key ends the suggestion.
+    if ((k.length > 1 || mod) && !['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(k)) this.dropGhost();
     if (mod && !e.altKey && (k === 'z' || k === 'Z')) { stop(); if (e.shiftKey) this.host.redo(); else this.host.undo(); return; }
     if (mod && !e.altKey && (k === 'y' || k === 'Y')) { stop(); this.host.redo(); return; }
     if (mod && !e.altKey && (k === 'a' || k === 'A')) { stop(); this.selectAll(); return; }
@@ -667,6 +746,7 @@ export class Editor {
   get position(): { anchor: Pos | null; focus: Pos | null } { return { anchor: this.anchor, focus: this.focus }; }
 
   restore(p: { anchor: Pos | null; focus: Pos | null }) {
+    this.dropGhost();
     this.anchor = p.anchor;
     this.focus = p.focus;
     this.render();

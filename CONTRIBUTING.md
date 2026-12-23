@@ -16,7 +16,9 @@ reload the extension there and then the page you review.
 
 The end-to-end tests need Chrome for Testing (branded Chrome ignores `--load-extension`):
 `npx @puppeteer/browsers install chrome@stable` installs it under `~/.cache/puppeteer/`, or set
-`CHROME=/path/to/chrome`. `HEADFUL=1` shows the browser; `E2E_PORT` changes the fixture server port.
+`CHROME=/path/to/chrome`. `HEADFUL=1` shows the browser; `E2E_PORT` changes the fixture server port. The suite runs in independent parts
+side by side; for one of them: `E2E_PART=threads node test/e2e/run.mjs` (`tools`, `elements`, `edit`,
+`threads`, `copilot`).
 
 ## Guidelines
 

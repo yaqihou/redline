@@ -522,3 +522,20 @@ follows it gets threads Redline can show, with no site-specific code on either s
 Polling: the endpoint is read again on focus, after each write, and every 5 s while a thread card or
 the list is open (`If-None-Match` / `304`). `scripts/threads-fixture.mjs` is a stand-in site for the
 e2e tests (`/threads.html`, read-only `/threads-ro.html`).
+
+## 16. Copilot suggestions (2026-12-23)
+
+Off by default. When on, a pause while typing asks for a continuation, shown in grey; `Tab` takes it.
+
+| Decision | Why |
+|---|---|
+| **GitHub's language server, run by the bridge** | It is GitHub's supported way for other editors, and handles sign-in, tokens and the model. An extension can't start a program; the bridge already exists, is local and needs a token. Redline never sees the GitHub credentials. |
+| **The person turns it on, after reading what is sent** | It is the one feature that sends page text off the computer. The panel (**⋯**) says what and to whom, before any request. The choice is a preference for all sites. |
+| **Little context** (`core/suggest.ts`) | Page title, at most 4,000 characters before the caret (the paragraph as edited, the page's own text before it) and 1,000 after. For a comment: the passage and the last message. |
+| **Not in the middle of a sentence** | Tried with the real server: with text after the caret on the same line it returns nothing. So nothing is sent there. Before a new sentence, what follows is given as the next paragraph, and it answers. |
+| **Grey text** | In a text box: a copy of it laid on top, its typed part invisible. In the page: in place at the end of a paragraph when it fits on the line, else in a box under the caret, since our layer can't move the page's text. |
+| **Taking one is an ordinary edit** | It goes through `replaceSelection()` as its own undo step, so the item, the preview and the export need nothing new. |
+| **One message when it fails** | Then quiet until the next review, rather than an error at every pause. |
+
+The server's first answer takes seconds (it has to start), so Redline asks for its status when review mode
+starts; later ones took 0.3 to 0.7 s. `test/fixtures/fake-copilot.py` stands in for it in the e2e tests.

@@ -9,6 +9,7 @@
     python3 bridge/redline-bridge.py targets [--url URL]     # where a review can go (JSON)
     python3 bridge/redline-bridge.py send --to TARGET FILE   # send a prompt file yourself (or an agent)
     python3 bridge/redline-bridge.py config                  # where the config is, and an example
+    python3 bridge/redline-bridge.py copilot status|login|try TEXT   # GitHub Copilot suggestions (optional)
     python3 bridge/redline-bridge.py install-service         # Linux: start on demand (systemd socket)
 
 Redline (the browser extension) posts the review, plus any instructions you
@@ -32,11 +33,19 @@ Endpoints (JSON):
     GET  /targets?url=PAGE_URL        {project, suggested, targets: [{id, label, kind, group, detail, disabled?}]}
     POST /send                        {target, prompt, url?, title?, review?, submit?} -> job
     GET  /jobs/<id>                   a job: state (sent | running | done | failed), where, log tail
+    GET  /copilot                     {state: ready | signed-out | no-access | missing | error, user?, message?}
+    POST /copilot/login               {} -> {user_code, url}: enter the code at the url, then ask /copilot again
+    POST /complete                    {before, after?} -> {text, id}: what Copilot would write at the cursor
+    POST /complete/accept             {id}: the suggestion was used
+
+The Copilot endpoints run GitHub's own language server (npm: @github/copilot-language-server),
+started on the first request and only if you installed it. It sends the text to GitHub.
 """
 
 from __future__ import annotations
 
 import argparse
+import atexit
 import fnmatch
 import json
 import os
@@ -54,7 +63,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 DEFAULT_PORT = 7339
 MAX_BODY = 16 * 1024 * 1024
 NAME = "redline-bridge"
@@ -100,6 +109,7 @@ DEFAULTS = {
     "messengers": {},                # tools that list agent sessions and message them (see MESSENGER_EXAMPLE)
     "jobs_dir": "~/.local/state/redline-bridge/jobs",
     "timeout_minutes": 60,           # headless jobs
+    "copilot": {"command": []},      # default: copilot-language-server --stdio, if installed
     "launchers": {},                 # your own launchers, or overrides of the presets
 }
 
@@ -434,6 +444,239 @@ class Jobs:
 # HTTP
 # ============================================================
 
+# ============================================================
+# COPILOT (optional): GitHub's language server over stdio (JSON-RPC)
+# ============================================================
+
+COPILOT_INSTALL = "npm install -g @github/copilot-language-server"
+COPILOT_DOC = "file:///redline/review.md"
+MAX_BEFORE, MAX_AFTER = 4000, 1000
+
+
+class CopilotError(ValueError):
+    pass
+
+
+def u16(s: str) -> int:
+    """Length in UTF-16 code units, which LSP positions count."""
+    return len(s.encode("utf-16-le")) // 2
+
+
+def from_u16(s: str, units: int) -> int:
+    return len(s.encode("utf-16-le")[:units * 2].decode("utf-16-le", errors="ignore"))
+
+
+def suggestion(before: str, after: str, item: dict) -> str:
+    """The text to insert at the cursor for a completion item, or "" when it would change other text."""
+    lines = (before + after).split("\n")
+    row, col = before.count("\n"), len(before.rsplit("\n", 1)[-1])
+    text = str(item.get("insertText") or "").replace("\r\n", "\n")
+    rng = item.get("range")
+    if rng:
+        start, end = rng["start"], rng["end"]
+        if start["line"] != row or end["line"] != row:
+            return ""
+        s, e = from_u16(lines[row], start["character"]), from_u16(lines[row], end["character"])
+        typed, rest = lines[row][s:col], lines[row][col:max(col, e)]
+        if s > col or not text.startswith(typed) or not text.endswith(rest):
+            return ""
+        text = text[len(typed):len(text) - len(rest)]
+    text = text.split("\n\n")[0].rstrip("\n")  # at most one paragraph
+    return text if text.strip() else ""
+
+
+class Copilot:
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.out = threading.Lock()
+        self.proc: subprocess.Popen | None = None
+        self.next_id = 0
+        self.waiting: dict[int, dict] = {}
+        self.version = 0
+        self.last = 0                     # the newest completion request: a newer one cancels it
+        self.offered: dict[str, dict] = {}
+        atexit.register(self.stop)
+
+    @staticmethod
+    def command() -> list[str]:
+        custom = (load_config().get("copilot") or {}).get("command")
+        if custom:
+            return [os.path.expanduser(str(c)) for c in custom]
+        found = shutil.which("copilot-language-server")
+        return [found, "--stdio"] if found else []
+
+    def stop(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+
+    def _write(self, proc, message: dict):
+        data = json.dumps({"jsonrpc": "2.0", **message}).encode("utf-8")
+        try:
+            with self.out:
+                proc.stdin.write(b"Content-Length: %d\r\n\r\n" % len(data) + data)
+                proc.stdin.flush()
+        except OSError as e:
+            raise CopilotError("the Copilot language server stopped") from e
+
+    def _read(self, proc):
+        while True:
+            length = 0
+            while True:
+                line = proc.stdout.readline()
+                if not line:
+                    for w in list(self.waiting.values()):
+                        if w["proc"] is proc:
+                            w["error"] = "the Copilot language server stopped"
+                            w["done"].set()
+                    return
+                if not line.strip():
+                    break
+                if line.lower().startswith(b"content-length:"):
+                    length = int(line.split(b":")[1])
+            msg = json.loads(proc.stdout.read(length))
+            if "method" in msg:
+                if "id" in msg:  # what a server may ask of an editor; the browser opens the sign-in page, not we
+                    asked = {"workspace/configuration": [{}], "window/showDocument": {"success": True}}
+                    try:
+                        self._write(proc, {"id": msg["id"], "result": asked.get(msg["method"])})
+                    except CopilotError:
+                        return
+                continue
+            w = self.waiting.get(msg.get("id"))
+            if w:
+                w["result"] = msg.get("result")
+                if msg.get("error"):
+                    w["error"] = str(msg["error"].get("message") or "Copilot refused the request")
+                w["done"].set()
+
+    def _start(self, proc, method: str, params) -> int:
+        with self.out:
+            self.next_id += 1
+            rid = self.next_id
+        self.waiting[rid] = {"done": threading.Event(), "proc": proc}
+        self._write(proc, {"id": rid, "method": method, "params": params})
+        return rid
+
+    def _wait(self, rid: int, timeout: float):
+        w = self.waiting[rid]
+        try:
+            if not w["done"].wait(timeout):
+                raise CopilotError("Copilot did not answer in time")
+            if "error" in w:
+                raise CopilotError(w["error"])
+            return w.get("result")
+        finally:
+            self.waiting.pop(rid, None)
+
+    def request(self, method: str, params, timeout: float = 15):
+        return self._wait(self._start(self._server(), method, params), timeout)
+
+    def _server(self) -> subprocess.Popen:
+        with self.lock:
+            if self.proc and self.proc.poll() is None:
+                return self.proc
+            cmd = self.command()
+            if not cmd:
+                raise CopilotError(f"the Copilot language server is not installed: {COPILOT_INSTALL}")
+            try:
+                proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            except OSError as e:
+                raise CopilotError(f"cannot start {cmd[0]}: {e}") from e
+            self.version = 0
+            self.offered.clear()
+            threading.Thread(target=self._read, args=(proc,), daemon=True).start()
+            me = {"name": "Redline", "version": VERSION}
+            try:
+                self._wait(self._start(proc, "initialize", {
+                    "processId": os.getpid(), "workspaceFolders": None,
+                    "capabilities": {"window": {"showDocument": {"support": True}}},
+                    "initializationOptions": {"editorInfo": me, "editorPluginInfo": me},
+                }), 20)
+                self._write(proc, {"method": "initialized", "params": {}})
+                self._write(proc, {"method": "workspace/didChangeConfiguration",
+                                   "params": {"settings": {"telemetry": {"telemetryLevel": "off"}}}})
+            except CopilotError:
+                proc.kill()
+                raise
+            self.proc = proc
+            return proc
+
+    def status(self) -> dict:
+        if not self.command():
+            return {"state": "missing", "message": f"GitHub's Copilot language server is not installed: {COPILOT_INSTALL}"}
+        try:
+            r = self.request("checkStatus", {}) or {}
+        except CopilotError as e:
+            return {"state": "error", "message": str(e)}
+        s = r.get("status")
+        if s in ("OK", "MaybeOK", "AlreadySignedIn"):
+            return {"state": "ready", "user": r.get("user")}
+        if s == "NotAuthorized":
+            return {"state": "no-access", "user": r.get("user"), "message": "This GitHub account has no access to Copilot."}
+        return {"state": "signed-out"}
+
+    def login(self) -> dict:
+        r = self.request("signIn", {}) or {}
+        if not r.get("userCode"):
+            return self.status()
+        command = r.get("command") or {}
+
+        def finish():  # answers once the person has entered the code
+            try:
+                self.request("workspace/executeCommand", {"command": command.get("command"),
+                                                           "arguments": command.get("arguments") or []}, timeout=900)
+            except CopilotError as e:
+                print(f"[bridge] Copilot sign-in: {e}", file=sys.stderr, flush=True)
+        if command:
+            threading.Thread(target=finish, daemon=True).start()
+        return {"state": "signed-out", "user_code": r["userCode"],
+                "url": r.get("verificationUri") or "https://github.com/login/device"}
+
+    def complete(self, before: str, after: str = "") -> dict:
+        before, after = before[-MAX_BEFORE:], after[:MAX_AFTER]
+        if not before.strip():
+            return {"text": "", "id": ""}
+        proc = self._server()
+        with self.lock:
+            if self.last in self.waiting:
+                self._write(proc, {"method": "$/cancelRequest", "params": {"id": self.last}})
+            self.version += 1
+            text = before + after
+            if self.version == 1:
+                self._write(proc, {"method": "textDocument/didOpen", "params": {"textDocument": {
+                    "uri": COPILOT_DOC, "languageId": "markdown", "version": 1, "text": text}}})
+                self._write(proc, {"method": "textDocument/didFocus", "params": {"textDocument": {"uri": COPILOT_DOC}}})
+            else:
+                self._write(proc, {"method": "textDocument/didChange", "params": {
+                    "textDocument": {"uri": COPILOT_DOC, "version": self.version}, "contentChanges": [{"text": text}]}})
+            rid = self.last = self._start(proc, "textDocument/inlineCompletion", {
+                "textDocument": {"uri": COPILOT_DOC, "version": self.version},
+                "position": {"line": before.count("\n"), "character": u16(before.rsplit("\n", 1)[-1])},
+                "context": {"triggerKind": 2}, "formattingOptions": {"tabSize": 2, "insertSpaces": True},
+            })
+        try:
+            r = self._wait(rid, 10) or {}
+        except CopilotError:
+            if self.last != rid:  # cancelled by a newer one
+                return {"text": "", "id": ""}
+            raise
+        for item in r.get("items") or []:
+            text = suggestion(before, after, item)
+            if text:
+                sid = uuid.uuid4().hex[:12]
+                self.offered = {sid: item}
+                self._write(proc, {"method": "textDocument/didShowCompletion", "params": {"item": item}})
+                return {"text": text, "id": sid}
+        return {"text": "", "id": ""}
+
+    def accept(self, sid: str) -> dict:
+        command = (self.offered.pop(sid, None) or {}).get("command")
+        if command:
+            self.request("workspace/executeCommand", {"command": command["command"], "arguments": command.get("arguments") or []})
+        return {"ok": bool(command)}
+
+
+COPILOT = Copilot()
 LAST_REQUEST = [time.time()]
 
 
@@ -493,6 +736,8 @@ def make_handler(jobs: Jobs, token: str):
             jobs.cfg = cfg
             if u.path == "/targets":
                 return self.send(200, targets(cfg, (parse_qs(u.query).get("url") or [""])[0]))
+            if u.path == "/copilot":
+                return self.send(200, COPILOT.status())
             m = re.fullmatch(r"/jobs/([a-z0-9]{12})", u.path)
             if m:
                 try:
@@ -505,13 +750,21 @@ def make_handler(jobs: Jobs, token: str):
             u = urlparse(self.path)
             if not self.allowed():
                 return None
-            if u.path != "/send":
+            if u.path not in ("/send", "/copilot/login", "/complete", "/complete/accept"):
                 return self.send(404, {"error": "not found"})
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0 or length > MAX_BODY:
                 return self.send(413, {"error": f"body must be 1 byte to {MAX_BODY // 2**20} MiB"})
             try:
                 body = json.loads(self.rfile.read(length))
+                if not isinstance(body, dict):
+                    raise ValueError("the body must be a JSON object")
+                if u.path == "/copilot/login":
+                    return self.send(200, COPILOT.login())
+                if u.path == "/complete":
+                    return self.send(200, COPILOT.complete(str(body.get("before") or ""), str(body.get("after") or "")))
+                if u.path == "/complete/accept":
+                    return self.send(200, COPILOT.accept(str(body.get("id") or "")))
                 jobs.cfg = load_config()
                 return self.send(201, jobs.send(body))
             except (ValueError, json.JSONDecodeError) as e:
@@ -612,8 +865,28 @@ def cli_config(_args):
     print(json.dumps(PRESET_LAUNCHERS, indent=2))
 
 
+def cli_copilot(args):
+    if args.action == "try":
+        start = time.time()
+        r = COPILOT.complete(args.text or sys.stdin.read())
+        print(json.dumps({**r, "seconds": round(time.time() - start, 2)}, indent=2, ensure_ascii=False))
+        return
+    r = COPILOT.login() if args.action == "login" else COPILOT.status()
+    print(json.dumps(r, indent=2), flush=True)
+    if r.get("user_code"):
+        print(f"\nOpen {r['url']} and enter {r['user_code']}. Waiting...", flush=True)
+        for _ in range(300):
+            time.sleep(3)
+            r = COPILOT.status()
+            if r["state"] != "signed-out":
+                print(json.dumps(r, indent=2))
+                break
+    if r["state"] != "ready":
+        sys.exit(1)
+
+
 UNIT_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "systemd" / "user"
-TOOLS = ["uv", "python3", "claude", "codex", "tmux", "node"]
+TOOLS = ["uv", "python3", "claude", "codex", "tmux", "node", "copilot-language-server"]
 
 
 def run(*cmd, check=True):
@@ -703,6 +976,10 @@ def main():
     p.add_argument("--no-enter", action="store_true", help="paste into the pane without pressing Enter")
     p.set_defaults(fn=cli_send)
     sub.add_parser("config", help="show where the config is, with an example").set_defaults(fn=cli_config)
+    p = sub.add_parser("copilot", help="GitHub Copilot suggestions: status, login, or try a completion (JSON)")
+    p.add_argument("action", choices=["status", "login", "try"])
+    p.add_argument("text", nargs="?", help="for try: the text to continue (default: stdin). It is sent to GitHub")
+    p.set_defaults(fn=cli_copilot)
     p = sub.add_parser("install-service", help="Linux/systemd: listen on the port, start the bridge on demand")
     p.add_argument("--port", type=int, default=DEFAULT_PORT)
     p.add_argument("--idle", type=float, default=30, help="idle minutes before the bridge exits")

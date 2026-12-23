@@ -112,6 +112,31 @@ instructions when they fit, and the agent reads the file. The same happens when 
 message as too long. The agent runs on this machine, so it can read the file directly; the
 browser never needs to write anywhere.
 
+## Copilot suggestions (optional)
+
+The bridge can also ask GitHub Copilot how to go on while you type in Redline. An extension can't run a
+program, so the bridge runs GitHub's own
+[Copilot language server](https://github.com/github/copilot-language-server-release), the one editors use.
+It starts on the first request, and only if you installed it:
+
+```bash
+npm install -g @github/copilot-language-server
+python3 bridge/redline-bridge.py copilot login            # shows a code to enter at GitHub (Redline can do this too)
+python3 bridge/redline-bridge.py copilot status           # {"state": "ready", ...}
+python3 bridge/redline-bridge.py copilot try "Static sites are fast because"
+```
+
+Then turn it on in Redline: **⋯ → Copilot suggestions while typing…**. With `install-service`, run that again
+first, so the service finds the new command. An editor's Copilot plugin may have signed you in already.
+To run it another way, set the command in the config:
+
+```json
+{ "copilot": { "command": ["npx", "-y", "@github/copilot-language-server", "--stdio"] } }
+```
+
+**This sends text to GitHub**: at most 4,000 characters before the cursor and 1,000 after it for each request,
+under your account and GitHub's terms. Nothing is sent unless you turned it on in Redline or run `try`.
+
 ## What the agent receives
 
 Your instructions for this send, then the review in Redline's Markdown export (the same text as
@@ -137,6 +162,10 @@ HTTP API (every call but `/health` needs the header `X-Redline-Token`):
 | `GET /targets?url=PAGE` | `{project, suggested, targets: [{id, kind, group, label, detail, disabled?, in_project?}]}` |
 | `POST /send` | `{target, prompt, url?, title?, review?, submit?}` → the job |
 | `GET /jobs/<id>` | `{state: sent \| running \| done \| failed, where, error?, log_tail?}` |
+| `GET /copilot` | `{state: ready \| signed-out \| no-access \| missing \| error, user?, message?}` |
+| `POST /copilot/login` | `{}` → `{user_code, url}`; ask `/copilot` until it says `ready` |
+| `POST /complete` | `{before, after?}` → `{text, id}` (`text` is empty when there is nothing to suggest) |
+| `POST /complete/accept` | `{id}`: the suggestion was used |
 
 ## Safety
 

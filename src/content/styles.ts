@@ -107,6 +107,20 @@ textarea { font: inherit; color: #1f2328; }
 .edit-caret.blink { animation: rl-blink 1.05s steps(1) infinite; }
 @keyframes rl-blink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
 .edit-sel { position: fixed; background: rgba(47, 111, 235, .22); pointer-events: none; }
+.edit-ghost { position: fixed; pointer-events: none; }
+.edit-ghost.inline { color: #8b949e; white-space: pre; }
+.edit-ghost.box { max-width: min(440px, calc(100vw - 16px)); padding: 5px 9px; border-radius: 8px; background: #fff; color: #6b7280; white-space: pre-wrap; box-shadow: 0 0 0 1px rgba(15,23,42,.1), 0 4px 14px rgba(15,23,42,.12); }
+.ghost-key { display: inline-block; margin-left: 6px; padding: 0 4px; border-radius: 4px; background: #eef0f3; color: #6b7280; font: 500 10px/15px system-ui, sans-serif; letter-spacing: 0; vertical-align: middle; }
+.ghost-box { position: absolute; margin: 0; border-style: solid; border-color: transparent; pointer-events: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: break-word; }
+.ghost-box .typed { visibility: hidden; }
+.ghost-box .ghost { color: #9ca3af; }
+.copilotp { width: 360px; }
+.copilotp p { margin: 8px 0; color: #4b5563; }
+.copilotp .cwarn { padding: 8px 10px; border-radius: 8px; background: #fff7ed; color: #7c2d12; }
+.copilotp .cstatus:empty { display: none; }
+.copilotp .err { color: #c21b2b; }
+.copilotp .code { font: 600 14px ui-monospace, Menlo, monospace; user-select: text; }
+.copilotp a, .copilotp .linkish { color: #2f6feb; text-decoration: underline; padding: 0; }
 .ime { position: fixed; left: 0; top: 0; width: 2px; height: 1.2em; padding: 0; margin: 0; border: 0; outline: 0; resize: none; overflow: hidden; opacity: 0; pointer-events: none; font-size: 16px; caret-color: transparent; }
 .tb.save-threads { display: none; color: #0e7490; font-weight: 600; }
 .tb.save-threads.shown { display: inline-flex; }

@@ -65,6 +65,7 @@ insert, relate), and what the reviewer wrote.
 | `src/content/renderer.ts`, `drawer.ts`, `popover.ts`, `styles.ts` | What the reviewer sees |
 | `src/core/export.ts` | The Markdown, plain text and JSON the agent gets |
 | `src/content/send.ts`, `src/core/send.ts`, `bridge/` | Send to a local agent (optional) |
+| `src/content/suggest.ts`, `src/core/suggest.ts` | Copilot suggestions through the bridge (optional) |
 | `src/content/threads.ts`, `src/core/threads.ts` | Review threads on sites that offer them (optional) |
 
 [design.md](design.md) has the detail. It grew with the project, so **later sections win**: §5–§10 are
@@ -105,6 +106,7 @@ and an options page for templates are in the plan but were never built.
 | **Another relation** ("put this behind that") | `Relation` and `RELATION_LABEL` in `core/types.ts`, `REQUEST` in `core/export.ts`, `relationsFor()` in the controller |
 | **Another field on a note** ("who should do it") | An optional field on `Item`, an input in `content/popover.ts`, `addItem()` and `editItem()` in the controller, a line in `itemMarkdown` |
 | **Send to a tool of your own** | Often no code: add a messenger or launcher to the bridge's config ([bridge/README.md](../bridge/README.md)) |
+| **Another model for suggestions** (a local one, say) | `Copilot` in `bridge/redline-bridge.py`: keep the answers of `/copilot` and `/complete`, and the extension needs no change but its wording |
 | **No Send, or no threads** | Remove their files, then follow the type checker. Threads also reach into `background.ts` (coming back after a reload) and the export |
 | **A site that can ask you questions** | Follow [review-threads.md](review-threads.md) on the site's side; Redline needs no change |
 
@@ -138,6 +140,7 @@ would be giving up.
 | Reloading the extension left an old copy running that couldn't save | It notices, steps aside, and says so. The previous review is kept one step back |
 | The agent had questions too, and nowhere to ask them | Review threads, as an open standard rather than a private feature |
 | Every thread rewrote the source and reloaded the page mid-review | Thread actions are drafts; Save, Copy or Send writes them together |
+| An editor with Copilot had spoiled us for plain text boxes | Suggestions while typing, off by default because they send text to GitHub |
 | The shortcuts existed, but only in tooltips | Main buttons show their key |
 
 Two habits did most of the work. **Look first, then build:** existing tools were studied to learn from.

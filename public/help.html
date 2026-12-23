@@ -141,6 +141,17 @@
   <p class="note">The bridge listens on 127.0.0.1 only, needs the token, and refuses requests from web pages. Redline only names a target; the commands it runs come from the bridge's own config.</p>
 </section>
 
+<section id="copilot">
+  <h2>Copilot suggestions</h2>
+  <p>Optional, and off until you turn it on. While you type in the <b>Edit</b> tool, a comment, a reply or the Send instructions, pause for a moment: GitHub Copilot suggests how to go on, in grey. <kbd>Tab</kbd> takes it; keep typing or press <kbd>Esc</kbd> to ignore it. What you take is an ordinary edit, with its own undo step.</p>
+  <ul>
+    <li>In the page it suggests at the end of a paragraph or before the next sentence, not in the middle of a sentence.</li>
+    <li>You need a GitHub account with Copilot (there is a free plan), the bridge (<a href="#agent">set it up</a>), and GitHub's language server: <code>npm install -g @github/copilot-language-server</code>. If you run the bridge as a service, run <code>install-service</code> again after that.</li>
+    <li>Then choose <b>⋯ → Copilot suggestions while typing…</b>. If you are not signed in, Redline shows a code to enter at GitHub.</li>
+  </ul>
+  <p class="note"><b>It sends text to GitHub:</b> up to 4,000 characters before the caret and 1,000 after it, the page title, and for a comment or reply the passage and the last message. Leave it off for pages you may not share. The same menu turns it off.</p>
+</section>
+
 <section id="keys">
   <h2>Keyboard</h2>
   <p>Press <kbd>?</kbd> in review mode for the cheat sheet.</p>
@@ -152,13 +163,14 @@
     <tr><td><kbd>Shift</kbd>+<kbd>S</kbd></td><td>Send to your coding agent, with instructions</td></tr>
     <tr><td><kbd>S</kbd></td><td>Save thread drafts to the site</td></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>Press the main button of the open card: save a comment, start a thread, reply, send</td></tr>
+    <tr><td><kbd>Tab</kbd></td><td>Take the grey Copilot suggestion (if turned on)</td></tr>
     <tr><td><kbd>Esc</kbd>, right-click</td><td>Cancel the current step (right-click only while something is open)</td></tr>
   </table>
 </section>
 
 <section id="privacy">
   <h2>Privacy</h2>
-  <p>Redline has no server and makes no network requests, except to your own Redline bridge on <code>127.0.0.1</code> if you set one up (Send to agent), and to the review threads address a local dev page names on its own origin (<code>127.0.0.1</code> / <code>localhost</code> only). It runs only on the tab where you start it (the <code>activeTab</code> permission), and only until you leave review mode. Your current review for each site is kept in the browser's local extension storage so it can be restored; Clear in the list removes it. Copy uses your clipboard, Download your downloads folder, Send your local bridge.</p>
+  <p>Redline has no server and makes no network requests, except to your own Redline bridge on <code>127.0.0.1</code> if you set one up (Send to agent), and to the review threads address a local dev page names on its own origin (<code>127.0.0.1</code> / <code>localhost</code> only). If you turn on Copilot suggestions, the bridge also sends the text around your caret to GitHub (<a href="#copilot">what exactly</a>). It runs only on the tab where you start it (the <code>activeTab</code> permission), and only until you leave review mode. Your current review for each site is kept in the browser's local extension storage so it can be restored; Clear in the list removes it. Copy uses your clipboard, Download your downloads folder, Send your local bridge.</p>
 </section>
 
 <section id="limits">

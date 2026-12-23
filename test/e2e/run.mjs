@@ -5,6 +5,9 @@
 // re-render → exit / restore → reload / restore → second page.
 //
 // Usage: npm run build && npm run e2e   (CHROME=/path/to/chrome to override; HEADFUL=1 to watch)
+//
+// The suite is in independent parts, each with its own browser, profile and ports; all.mjs runs
+// them side by side. One alone: E2E_PART=threads node test/e2e/run.mjs   (tools, elements, edit, threads, copilot)
 
 import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,8 +19,11 @@ import { serve } from '../../scripts/serve-fixtures.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const DIST = resolve(here, '../../dist');
-const OUT = resolve(here, 'out');
-const PORT = Number(process.env.E2E_PORT) || 4399;
+const PARTS = ['tools', 'elements', 'edit', 'threads', 'copilot'];
+const PART = process.env.E2E_PART || 'tools';
+if (!PARTS.includes(PART)) throw new Error(`E2E_PART must be one of ${PARTS.join(', ')}`);
+const OUT = resolve(here, 'out', PART);
+const PORT = (Number(process.env.E2E_PORT) || 4399) + 10 * PARTS.indexOf(PART);
 const BASE = `http://localhost:${PORT}`;
 
 function findChrome() {
@@ -204,6 +210,15 @@ try {
   });
   const shot = (name) => page.screenshot({ path: join(OUT, `${name}.png`) });
 
+  const count = async () => (await ui('.toolbar .count'))?.text;
+  const elBox = (sel) => page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    el.scrollIntoView({ block: 'center' });
+    const r = el.getBoundingClientRect();
+    return { l: r.left, t: r.top, r: r.right, b: r.bottom, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+  }, sel);
+
+  if (PART === 'tools') {
   // ---- 1. activate -----------------------------------------------------
   await page.goto(`${BASE}/blog.html`, { waitUntil: 'load' });
   const before = await bodyHtml();
@@ -437,17 +452,13 @@ try {
   check('highlights work under a strict CSP', hl4['rl-delete']?.[0] === 'forbids inline styles', JSON.stringify(hl4));
   await shot('06-csp');
 
+  } // tools
+
+  if (PART === 'elements') {
   // ---- 14. v0.2a tools on a fresh session ------------------------------------------------
   await page.goto(`${BASE}/blog.html`, { waitUntil: 'load' });
   await activate();
   await clickUi('.toast button.x').catch(() => {});
-  const count = async () => (await ui('.toolbar .count'))?.text;
-  const elBox = (sel) => page.evaluate((sel) => {
-    const el = document.querySelector(sel);
-    el.scrollIntoView({ block: 'center' });
-    const r = el.getBoundingClientRect();
-    return { l: r.left, t: r.top, r: r.right, b: r.bottom, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
-  }, sel);
   check('fresh session for v0.2a block', (await count()) === '0');
 
   // point comment (default mode remembered: Comment)
@@ -781,6 +792,11 @@ try {
     // Exact restore (with the new item removed from the comparison: it only adds overlay, not page DOM).
     check('page restored exactly', (await bodyHtml()) === html0);
   }
+  } // elements
+
+  if (PART === 'edit') {
+  await page.goto(`${BASE}/blog.html`, { waitUntil: 'load' });
+  await activate();
   // ---- Edit tool: type in the page like a word processor ------------------
   {
     const n0 = Number(await count());
@@ -1023,7 +1039,7 @@ try {
   const hasTools = ['tmux', 'python3'].every((t) => { try { execFileSync('which', [t]); return true; } catch { return false; } });
   if (!hasTools) console.log('(skipped Send to agent: needs tmux and python3)');
   else {
-    const BPORT = Number(process.env.E2E_BRIDGE_PORT) || 7398;
+    const BPORT = PORT + 5;
     const bhome = join(OUT, 'bridge'), proj = join(OUT, 'proj'), got = join(OUT, 'pane.txt');
     mkdirSync(bhome, { recursive: true }); mkdirSync(proj, { recursive: true });
     writeFileSync(join(bhome, 'config.json'), JSON.stringify({
@@ -1096,6 +1112,9 @@ try {
       try { execFileSync('tmux', ['-L', 'redline-e2e', 'kill-server']); } catch { /* gone */ }
     }
   }
+  } // edit
+
+  if (PART === 'threads') {
   // ---- Review threads (docs/review-threads.md) on a stand-in site ----------------------
   {
     const TPORT = PORT + 1;
@@ -1261,6 +1280,109 @@ try {
     }
   }
 
+  } // threads
+
+  if (PART === 'copilot') {
+  // ---- Copilot suggestions, with a stand-in for GitHub's language server (fake-copilot.py) ------
+    legacyFirst = false;
+    const BPORT = PORT + 5;
+    const bhome = join(OUT, 'bridge'), state = join(OUT, 'copilot');
+    mkdirSync(bhome, { recursive: true }); mkdirSync(state, { recursive: true });
+    writeFileSync(join(bhome, 'config.json'), JSON.stringify({ jobs_dir: join(bhome, 'jobs'), copilot: { command: ['python3', resolve(here, '../fixtures/fake-copilot.py'), state] } }));
+    const env = { ...process.env, REDLINE_BRIDGE_HOME: bhome };
+    const bridgeScript = resolve(here, '../../bridge/redline-bridge.py');
+    const token = execFileSync('python3', [bridgeScript, 'token'], { env }).toString().trim();
+    const bridgeProc = spawn('python3', [bridgeScript, 'serve', '--port', String(BPORT)], { env, stdio: 'ignore' });
+    const sent = () => (existsSync(join(state, 'log.jsonl')) ? readFileSync(join(state, 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
+    const asked = () => sent().filter((m) => m.method === 'textDocument/inlineCompletion').length;
+    const ghost = async () => { const g = await ui('.edit-ghost'); return g && !/display:\s*none/.test(g.html) ? g : null; };
+    const until = async (fn, ms = 5000) => { for (let t = 0; t < ms; t += 100) { const v = await fn(); if (v) return v; await sleep(100); } return null; };
+    try {
+      for (let i = 0; i < 50; i++) { try { if ((await fetch(`http://127.0.0.1:${BPORT}/health`)).ok) break; } catch { /* starting */ } await sleep(100); }
+      const post = (path, body, headers = {}) => fetch(`http://127.0.0.1:${BPORT}${path}`, { method: 'POST', headers: { 'X-Redline-Token': token, ...headers }, body: JSON.stringify(body) });
+      check('copilot: the bridge refuses completions for web pages', (await post('/complete', { before: 'x' }, { Origin: 'https://evil.example' })).status === 403);
+      const worker = await sw.worker();
+      await worker.evaluate((port, token) => chrome.storage.local.set({ 'redline:bridge': { port, token } }), BPORT, token);
+
+      await page.goto(`${BASE}/blog.html`, { waitUntil: 'load' });
+      await activate();
+      const typeAfter = async (needle, words) => {
+        const c = await textCoords(needle);
+        await page.mouse.click(c.x2 + 0.5, c.y2); await sleep(150);
+        await page.keyboard.type(words, { delay: 10 });
+      };
+      await typeAfter('a page of text.', ' Indeed'); await sleep(900);
+      check('copilot: off by default, nothing is asked', sent().length === 0 && !(await ghost()));
+
+      await clickUi('.tb.more'); await clickUi('.menu [data-act=copilot]');
+      const panel = (await ui('.copilotp'))?.text ?? '';
+      check('copilot: turning it on says first that text goes to GitHub', panel.includes('This sends text to GitHub') && sent().length === 0, panel);
+      await clickUi('.copilotp .save');
+      const code = await until(async () => ((await ui('.copilotp'))?.text ?? '').includes('ABCD-1234'));
+      check('copilot: signed out, it shows the code and the GitHub address', code && ((await ui('.copilotp a'))?.html ?? '').includes('https://github.com/login/device'), (await ui('.copilotp'))?.text);
+      await shot('copilot-panel');
+      await until(async () => !(await ui('.copilotp')), 8000);
+      check('...and turns on by itself once signed in', ((await ui('.toasts'))?.text ?? '').includes('Copilot suggestions are on (sam)'), (await ui('.toasts'))?.text);
+
+      await typeAfter('cools down.', ' And')
+      let g = await until(ghost);
+      check('copilot: a pause while editing shows a suggestion in grey', (g?.text ?? '').startsWith(' as suggested'), g?.text);
+      const doc = sent().filter((m) => /didOpen|didChange/.test(m.method)).at(-1);
+      const text = doc?.params.textDocument.text ?? doc?.params.contentChanges[0].text ?? '';
+      check('...asked with the edited paragraph and the page title', text.startsWith('# Why I moved to Astro') && text.endsWith('before my coffee cools down. And'), text.slice(0, 200));
+      await shot('copilot-edit');
+      await page.keyboard.type(' as'); await sleep(100);
+      g = await ghost();
+      check('...typing the same words keeps the rest', (g?.text ?? '').startsWith(' suggested'), g?.text);
+      await page.keyboard.press('Tab'); await sleep(300);
+      const ins = () => page.evaluate(() => [...document.querySelectorAll('redline-ins')].map((e) => e.getAttribute('data-redline')).length);
+      check('...Tab takes it into the edit', !!(await ins()));
+      await until(() => sent().some((m) => m.params?.command === 'github.copilot.didAcceptCompletionItem'));
+      check('...and Copilot is told', sent().some((m) => m.params?.command === 'github.copilot.didAcceptCompletionItem'));
+      await until(ghost);
+      await page.keyboard.press('Escape'); await sleep(100);
+      check('...Esc only takes the grey text away', !(await ghost()) && !!(await ui('.tool-edit.on')) && !/display:\s*none/.test((await ui('.edit-caret')).html));
+      await page.keyboard.press('Escape'); await sleep(100);
+      await page.keyboard.down('Shift'); await page.keyboard.press('KeyC'); await page.keyboard.up('Shift'); await sleep(400);
+      const md = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+      check('...the review has it as an ordinary insertion', md.includes('And as suggested'), md.match(/.*suggested.*/)?.[0]);
+
+      { // In the middle of a sentence it has nothing to say: nothing is sent.
+        const n0 = asked();
+        if (!(await ui('.tool-edit.on'))) await clickUi('.tool-edit');
+        await typeAfter('static sites are fast', ' and'); await sleep(900);
+        check('copilot: not asked in the middle of a sentence', asked() === n0 && !(await ghost()));
+        await page.keyboard.press('Escape'); await sleep(100);
+      }
+
+      // In a comment.
+      if (!(await ui('.tool-edit.on'))) await clickUi('.tool-edit');
+      await selectText('islands architecture'); await clickUi('.actionbar button');
+      await page.keyboard.type('Link to', { delay: 10 });
+      const note = await until(() => ui('.ghost-box .ghost'));
+      check('copilot: comments get suggestions too', note?.text === ' as suggested', note?.text);
+      const t2 = sent().filter((m) => /didChange/.test(m.method)).at(-1)?.params.contentChanges[0].text ?? '';
+      check('...asked with the passage it is about', t2.includes('islands architecture') && t2.endsWith('Comment: Link to'), t2);
+      await shot('copilot-comment');
+      await page.keyboard.press('Tab'); await sleep(150);
+      check('...Tab takes it', (await uiValue('.popover textarea')) === 'Link to as suggested');
+      await until(() => ui('.ghost-box'));
+      await saveShortcut();
+      check('...what is grey is not saved', ((await ui('.badge.comment'))?.text ?? '') !== '' && !(await ui('.popover')));
+      await page.keyboard.press('l'); await sleep(300);
+      check('...the comment reads as accepted', ((await ui('.dlist'))?.text ?? '').includes('Link to as suggested') && !((await ui('.dlist'))?.text ?? '').includes('suggested as suggested'));
+      await page.keyboard.press('l'); await sleep(200);
+
+      await clickUi('.tb.more'); await clickUi('.menu [data-act=copilot]'); await sleep(200);
+      const n = asked();
+      await typeAfter('starts in under a second.', ' Or'); await sleep(900);
+      check('copilot: turned off, nothing more is asked', asked() === n && !(await ghost()), `${n} → ${asked()}`);
+    } finally {
+      bridgeProc.kill();
+    }
+  } // copilot
+
+  if (PART === 'edit') {
   // ---- A review started before restoring doesn't cost the earlier one ---------------------
   {
     const hosts = () => page.evaluate(() => document.querySelectorAll('redline-review').length);
@@ -1337,6 +1459,7 @@ try {
     check('...and says how to continue', nt === 1);
     check('...without page markup left behind', (await page.evaluate(() => document.querySelectorAll('redline-ins, redline-fmt').length)) === 0);
   }
+  } // edit (2)
   check('no page errors', errors.length === 0, errors.join(' | '));
 } catch (e) {
   check('e2e run completed without exceptions', false, e.stack);

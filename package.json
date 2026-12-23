@@ -11,7 +11,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "serve:fixtures": "node scripts/serve-fixtures.mjs",
-    "e2e": "node test/e2e/run.mjs",
+    "e2e": "node test/e2e/all.mjs",
     "screenshots": "node scripts/screenshots.mjs",
     "package": "npm run build && node scripts/package.mjs"
   },

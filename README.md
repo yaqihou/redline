@@ -28,6 +28,10 @@ and context, to paste into Claude Code, Cursor, Codex or any other coding agent.
   conversations anchored to passages (question, answer, resolve, reopen) and lets you reply and start new
   ones. Your side stays a draft until you save, copy or send; then it is kept with the site's sources. Any site can offer them: the open standard is in
   [docs/review-threads.md](docs/review-threads.md).
+- **Copilot suggestions while you type** (optional, off by default). In the Edit tool and in comments,
+  GitHub Copilot suggests how to go on, in grey; `Tab` takes it. It needs the bridge and
+  [GitHub's language server](bridge/README.md#copilot-suggestions-optional), and sends the text around
+  your caret to GitHub, so you turn it on yourself (**⋯ → Copilot suggestions**).
 - **Private by design.** No server, no network requests (except to your own bridge on `127.0.0.1`, if you
   set one up, and to a local dev site's own thread endpoint), no host permissions on install: it runs
   only on the tab where you start it.
@@ -92,6 +96,7 @@ Press `?` in review mode for all shortcuts, or open **⋯ → Help & guide** for
 | `Enter`, `Shift+Enter` | Edit: new paragraph, line break (`Backspace` at a paragraph start joins) |
 | `Ctrl+B` / `I` / `U`, `Ctrl+K` | Edit: bold / italic / underline, link |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Edit: undo / redo |
+| `Tab` | Take the grey Copilot suggestion, if you turned them on (`Esc`: dismiss) |
 | `P` / `L` / `M` / `O` / `V` | Page note / list / preview / open long texts / viewport sizes |
 | `Shift+C` / `Shift+N` | Copy the review / copy only new or changed items |
 | `Shift+S` | Send to your coding agent, with instructions |
@@ -134,9 +139,10 @@ public/                 manifest, icons, help page (copied to dist/)
 src/background.ts       service worker: inject on click, downloads, help page, requests to the bridge
 src/content/            content script: controller (modes, tools, items), editor (Edit tool),
                         preview (in-page markup), renderer (highlights, badges), drawer, popover,
-                        send (the Send to agent panel)
+                        send (the Send to agent panel), suggest (Copilot suggestions), threads
 src/core/               pure logic, unit-tested: selectors, text index and quotes, edit model, export
-bridge/                 optional local bridge (Python, no dependencies): Send to agent → tmux / messenger / new agent
+bridge/                 optional local bridge (Python, no dependencies): Send to agent → tmux / messenger / new agent;
+                        Copilot suggestions
 test/unit, test/e2e, test/fixtures
 ```
 

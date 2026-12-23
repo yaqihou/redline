@@ -9,6 +9,11 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
   site (and reloads the page) each time. It is a draft in your review that you can still edit or
   delete. **Save** (`S`), **Copy** or **Send** writes all drafts to the site together, with one reload,
   before the export is built, so the agent finds them. Drafts survive a reload or a browser restart.
+- **Copilot suggestions while you type** (optional, off by default). In the Edit tool, comments, replies and Send
+  instructions, GitHub Copilot suggests how to go on, in grey; `Tab` takes it. Turn it on in **⋯**. It needs the
+  bridge (0.2.0, in this release) and GitHub's language server, and **sends the text around your caret to
+  GitHub**: see [PRIVACY.md](PRIVACY.md) and [bridge/README.md](bridge/README.md#copilot-suggestions-optional).
+  `redline-bridge.py copilot status | login | try` does the same from a terminal.
 - Buttons show their shortcut (`Ctrl+Enter`), and it works wherever the focus is while a card is open.
 
 ### Changed

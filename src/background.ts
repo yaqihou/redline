@@ -185,6 +185,21 @@ async function bridge<T>(path: string, init?: { method: 'POST'; body: unknown })
   return { ok: true, data: data as T };
 }
 
+function callBridge(msg: Extract<BgMessage, { type: 'bridge' }>): Promise<BridgeResult<unknown>> {
+  switch (msg.op) {
+    case 'targets': return bridge(`/targets?url=${encodeURIComponent(msg.url)}`);
+    case 'send': return bridge('/send', { method: 'POST', body: msg.body });
+    case 'copilot': return bridge('/copilot').then(needsUpdate);
+    case 'copilot-login': return bridge('/copilot/login', { method: 'POST', body: {} }).then(needsUpdate);
+    case 'complete': return bridge('/complete', { method: 'POST', body: msg.body }).then(needsUpdate);
+    case 'complete-accept': return bridge('/complete/accept', { method: 'POST', body: msg.body });
+  }
+}
+
+/** A bridge from before 0.8.0 doesn't know the Copilot addresses. */
+const needsUpdate = <T>(r: BridgeResult<T>): BridgeResult<T> =>
+  (!r.ok && r.error === 'not found' ? { ok: false, error: 'The running bridge is an older version: update redline-bridge.py and restart it.' } : r);
+
 const openHelp = (section?: string) => chrome.tabs.create({ url: chrome.runtime.getURL(`help.html${section ? '#' + section : ''}`) });
 
 // First install: show how it works.
@@ -214,7 +229,7 @@ chrome.runtime.onMessage.addListener((msg: BgMessage, sender, sendResponse) => {
       return true;
     }
     case 'bridge':
-      (msg.op === 'targets' ? bridge(`/targets?url=${encodeURIComponent(msg.url)}`) : bridge('/send', { method: 'POST', body: msg.body }))
+      callBridge(msg)
         .then(sendResponse)
         .catch((e: unknown) => sendResponse({ ok: false, error: String(e) }));
       return true;

@@ -15,7 +15,16 @@ export type BgMessage =
   | { type: 'resume'; cancel: true }
   /** Send to agent (design §14): the background talks to the local bridge (content scripts can't reach 127.0.0.1). */
   | { type: 'bridge'; op: 'targets'; url: string }
-  | { type: 'bridge'; op: 'send'; body: BridgeSendBody };
+  | { type: 'bridge'; op: 'send'; body: BridgeSendBody }
+  /** Copilot suggestions, when turned on: the bridge runs GitHub's language server. */
+  | { type: 'bridge'; op: 'copilot' }
+  | { type: 'bridge'; op: 'copilot-login' }
+  | { type: 'bridge'; op: 'complete'; body: { before: string; after: string } }
+  | { type: 'bridge'; op: 'complete-accept'; body: { id: string } };
+
+export interface CopilotStatus { state: 'ready' | 'signed-out' | 'no-access' | 'missing' | 'error'; user?: string; message?: string }
+export interface CopilotLogin { state: CopilotStatus['state']; user_code?: string; url?: string }
+export interface Suggestion { text: string; id: string }
 
 export interface BridgeSendBody {
   target: string;

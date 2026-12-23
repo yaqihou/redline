@@ -17,6 +17,7 @@ import { gapAt, gapLabel, gapLine } from './gaps';
 import { icon, type IconName } from './icons';
 import { extensionAlive, sendToBackground, type BridgeJob, type BridgeResult, type DownloadResult, type ViewportResult } from './messages';
 import { SendPanel, type SendRequest } from './send';
+import { Suggester } from './suggest';
 import { composePrompt } from '../core/send';
 import { clearPageStyles, CROSSHAIR_CSS, setPageStyle } from './page-styles';
 import { Popover, SNIPPETS, type Field, type Mode } from './popover';
@@ -156,6 +157,7 @@ export class Controller {
   private renderer!: Renderer;
   private popover!: Popover;
   private sendPanel!: SendPanel;
+  private suggester!: Suggester;
   private drawer!: Drawer;
   /** Review threads of the page (docs/review-threads.md), when it offers them. */
   private threads: ThreadsView | null = null;
@@ -273,6 +275,7 @@ export class Controller {
     this.updateBusy();
     clearPageStyles();
     this.popover.close(false);
+    this.suggester.destroy();
     this.hideActionbar();
     this.host.remove();
     void sendToBackground({ type: 'state', on: false, count: 0 }).catch(() => {});
@@ -339,6 +342,12 @@ export class Controller {
       openSetup: () => void sendToBackground({ type: 'help', section: 'agent' }).catch(() => {}),
       onClose: () => { if (this.editor?.active) this.editor.render(); },
     });
+    this.suggester = new Suggester({
+      root: this.root,
+      setEnabled: (on) => { this.prefs = { ...this.prefs, copilot: on || undefined }; void savePrefs(this.prefs); },
+      openSetup: () => void sendToBackground({ type: 'help', section: 'agent' }).catch(() => {}),
+      toast: (m, a, ms) => this.toast(m, a, ms),
+    });
     this.drawer = new Drawer(this.root, {
       onJump: (id) => this.jumpTo(id),
       onEdit: (id) => this.editItem(id),
@@ -364,6 +373,9 @@ export class Controller {
       format: (key, start, end, itemId) => this.formatFromEditor(key, start, end, itemId),
       shadowRoots: () => this.preview.shadowRoots,
       apply: (changes, kind, joins) => this.applyEdit(changes, kind, joins),
+      suggest: (context, show) => this.suggester.request(context, show),
+      cancelSuggest: () => this.suggester.cancel(),
+      acceptedSuggestion: (id) => this.suggester.accepted(id),
       undo: () => this.undoEdit(),
       redo: () => this.redoEdit(),
       comment: (start, end, ins) => this.commentFromEditor(start, end, ins),
@@ -466,6 +478,7 @@ export class Controller {
       ...this.viewportEntries(),
       null,
       [this.prefs.legacyText ? 'Hide the legacy Text tool' : 'Show the legacy Text tool', () => this.setLegacyText(!this.prefs.legacyText), 'legacy-text'],
+      [this.prefs.copilot ? 'Turn off Copilot suggestions' : 'Copilot suggestions while typing…', () => { if (this.prefs.copilot) this.suggester.turnOff(); else this.suggester.openPanel(); }, 'copilot'],
       ['Keyboard shortcuts', () => this.toggleCheat(), 'help'],
       ['Help & guide', () => void sendToBackground({ type: 'help' }).catch(() => {}), 'help-page'],
     ]);
@@ -539,7 +552,7 @@ export class Controller {
       h('h3', { text: 'Redline shortcuts' }),
       h('table', {},
         sec('Tools'),
-        row('W', 'Edit: type in the page, every change tracked'), row('Ctrl+Alt+M', 'Comment on the selection / at the caret (Edit)'), row('Enter / Shift+Enter', 'New paragraph / line break (Edit)'), row('Backspace at a paragraph start', 'Join it with the previous one (Edit)'), row('Ctrl+K', 'Change, add or remove a link (Edit)'), row('Ctrl+B / I / U', 'Bold / italic / underline, or undo it (Edit)'), row('Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo edits'), row('T', 'Text tool (legacy, if shown)'), row('E', 'Element tool'), row('A', 'Relate tool (or relate the hovered element / selected text)'),
+        row('W', 'Edit: type in the page, every change tracked'), row('Ctrl+Alt+M', 'Comment on the selection / at the caret (Edit)'), row('Enter / Shift+Enter', 'New paragraph / line break (Edit)'), row('Backspace at a paragraph start', 'Join it with the previous one (Edit)'), row('Ctrl+K', 'Change, add or remove a link (Edit)'), row('Ctrl+B / I / U', 'Bold / italic / underline, or undo it (Edit)'), row('Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo edits'), row('Tab', 'Take the grey Copilot suggestion (⋯ turns them on)'), row('T', 'Text tool (legacy, if shown)'), row('E', 'Element tool'), row('A', 'Relate tool (or relate the hovered element / selected text)'),
         sec('With text selected (legacy Text tool)'),
         row('C', 'Comment'), row('D', 'Delete (Enter to confirm, optional note)'), row('R', 'Replace'), row('I', 'Insert after the selection'), row('A', 'Relate the selection to…'),
         sec('Element tool'),
@@ -793,6 +806,8 @@ export class Controller {
   private escape(e: KeyboardEvent) {
     if (this.cheat) return this.toggleCheat();
     if (this.menu) return this.closeMenu();
+    if (this.suggester.dismiss() || this.editor.dropGhost()) return; // Esc: first the grey text
+    if (this.suggester.panelOpen) return this.suggester.closePanel();
     if (this.popover.isOpen) return this.popover.cancel();
     if (this.sendPanel.isOpen) return this.sendPanel.close();
     if (this.threads?.isOpen) return this.threads.close();
@@ -1226,6 +1241,9 @@ export class Controller {
   }
 
   private applyPrefs() {
+    const on = !!this.prefs.copilot;
+    if (on && !this.suggester.enabled) { this.suggester.enabled = true; this.suggester.warm(); }
+    this.suggester.enabled = on;
     this.toolbar.querySelector('.tool-text')?.classList.toggle('shown', !!this.prefs.legacyText);
     this.syncCopyButton();
     if (!this.prefs.legacyText && this.tool === 'text') this.setTool('edit');

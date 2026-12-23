@@ -13,7 +13,7 @@ recipes for common changes, and why Redline became what it is.
 npm install
 npm run build   # typecheck + dist/ (load dist/ with "Load unpacked" in chrome://extensions)
 npm test        # unit tests, fast, no browser
-npm run e2e     # after a build; needs Chrome for Testing (see CONTRIBUTING.md)
+npm run e2e     # after a build; needs Chrome for Testing (see CONTRIBUTING.md). Five parts, side by side
 ```
 
 After a rebuild, the person must reload the extension in `chrome://extensions`, then the page.
@@ -30,7 +30,8 @@ After a rebuild, the person must reload the extension in `chrome://extensions`, 
 4. **`src/core/` stays free of `chrome.*` and UI**, and is unit-tested. Page and UI code goes in `src/content/`.
 5. **No runtime dependencies, no new permissions** unless the person asks for them.
 6. **Reviews are private.** No network requests except to the user's own bridge and a local dev
-   site's own thread endpoint.
+   site's own thread endpoint. Copilot suggestions, which leave the computer through the bridge, stay
+   off until the person turns them on, and say what is sent.
 
 ## A public tool for a general audience
 
