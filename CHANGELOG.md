@@ -4,6 +4,8 @@ All notable changes to Redline. Versions follow [semantic versioning](https://se
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-23
+
 ### Added
 - **Thread drafts.** Starting, answering, resolving or reopening a review thread no longer changes the
   site (and reloads the page) each time. It is a draft in your review that you can still edit or

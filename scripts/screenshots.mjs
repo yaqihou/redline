@@ -14,7 +14,7 @@ import { serve } from './serve-fixtures.mjs';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const DIST = resolve(here, '../dist');
 const OUT = resolve(here, '../public/help');
-const PORT = Number(process.env.SHOTS_PORT) || 4429;
+const PORT = Number(process.env.SHOTS_PORT) || 4519;
 const BASE = `http://localhost:${PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -80,7 +80,8 @@ try {
   await ext.triggerAction(page);
   await sleep(1200);
   await page.keyboard.press('Escape'); await sleep(100);
-  const t1 = await page.evaluate(() => { const r = document.createRange(); const s = document.querySelector('[data-review-thread-end="t1"]'); r.selectNode(s); const b = r.getBoundingClientRect(); return { x: b.right + 14, y: b.top + 2 }; });
+  // The badge sits in the margin, 10px right of the paragraph, level with the passage's end.
+  const t1 = await page.evaluate(() => { const e = document.querySelector('[data-review-thread-end="t1"]'); const r = document.createRange(); r.selectNode(e); return { x: e.closest('p').getBoundingClientRect().right + 25, y: r.getBoundingClientRect().top + 12 }; });
   await page.mouse.click(t1.x, t1.y); await sleep(400);
   await type('Clear enough, but say who asks first.');
   await page.mouse.move(5, 5);
